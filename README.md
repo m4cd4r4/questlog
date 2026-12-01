@@ -1,6 +1,6 @@
 <a href="https://macdaraomurchu.com/products/questlog/"><img src="docs/img/hero-card.png" alt="The Questlog page: a cartoon cat dozing at its desk beside an unfinished session, Add checkout flow at 3 of 5." width="640"></a>
 
-<a href="https://marketplace.visualstudio.com/items?itemName=macdara.questlog"><img alt="VS Code extension" src="https://img.shields.io/badge/VS%20Code-extension-262626?style=flat-square&labelColor=0a0a0a"></a> <a href="#install"><img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-262626?style=flat-square&labelColor=0a0a0a"></a> <a href="https://open-vsx.org/extension/macdara/questlog"><img alt="Open VSX" src="https://img.shields.io/badge/Open%20VSX-Cursor%2C%20VSCodium-262626?style=flat-square&labelColor=0a0a0a"></a> <a href="extension/LICENSE"><img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-262626?style=flat-square&labelColor=0a0a0a"></a>
+<a href="https://marketplace.visualstudio.com/items?itemName=macdara.questlog"><img alt="VS Code extension" src="https://img.shields.io/badge/VS%20Code-extension-262626?style=flat-square&labelColor=0a0a0a"></a> <a href="#install"><img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-262626?style=flat-square&labelColor=0a0a0a"></a> <a href="https://open-vsx.org/extension/macdara/questlog"><img alt="Open VSX" src="https://img.shields.io/badge/Open%20VSX-Cursor%2C%20VSCodium-262626?style=flat-square&labelColor=0a0a0a"></a> <a href="LICENSE"><img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-262626?style=flat-square&labelColor=0a0a0a"></a>
 
 [Product page](https://macdaraomurchu.com/products/questlog/) · [Install](#install) · [Features](#features) · [Changelog](CHANGELOG.md)
 
@@ -239,4 +239,4 @@ If `restart-note.md` exists in the same folder, a freshly started session (not o
 
 </details>
 
-<sub>Develop: `cd extension && npm install && npm test && npm run package` · MIT, see [extension/LICENSE](extension/LICENSE)</sub>
+<sub>Develop: `cd extension && npm install && npm test && npm run package` · MIT, see [LICENSE](LICENSE)</sub>

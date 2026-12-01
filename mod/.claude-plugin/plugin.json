@@ -5,6 +5,7 @@
   "author": {
     "name": "Macdara"
   },
+  "license": "MIT",
   "types": "./types/index.d.ts",
   "userConfig": {
     "status_line": {
