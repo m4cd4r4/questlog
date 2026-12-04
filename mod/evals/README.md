@@ -21,4 +21,4 @@ Regex graders that read the trace match JSON, so anchor them on a step object (`
 
 - Suite, 3 runs per case: 12/12, US$0.92.
 - `plan-task` re-run alone, 3 runs: questlog was called in 1 of 3. Over both runs that is 4 of 6, so "even one that only plans" is followed about two times in three. With 3 runs a case like this passes or fails by luck. Use `--runs 6` or more before trusting a change to the instruction.
-- Not scored, open question: no planning run sent more than one step. The session's own work is one step ("write the plan"), so this may be correct. Decide whether a plan's contents should appear as panel steps before writing a grader for it.
+- No planning run sent more than one step. That is correct: ruled 2026-12-04 that panel steps show the session's own work, not a plan's contents. Do not add a "3 or more steps" grader for planning-only tasks.
