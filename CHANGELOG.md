@@ -7,6 +7,9 @@ All notable changes to the Questlog mod and VS Code extension (called Session Co
 ### Added
 - A Worktrees block under each repo says which git worktrees can be removed, and why the others cannot. A merged, clean, pushed worktree can be removed with one click, or all of a repo's safe ones at once; the list is shown first. A new `questlog-wt` command and one line at session start tell Claude the same.
 
+### Changed
+- A request to write a plan now gets a card on the panel. Claude used to skip the card when there was no code to read, so a planning-only session did not show up.
+
 ## 1.2.0 - 2026-11-22
 
 ### Added
