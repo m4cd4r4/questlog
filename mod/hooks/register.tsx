@@ -20,7 +20,7 @@ const questlog = atom({ plugin: 'questlog', key: 'questlog' } as const, EMPTY)
 
 const GUIDE = [
   'Questlog: the person runs many sessions in parallel and orients by a panel fed by the `questlog` tool.',
-  'Your FIRST tool call on any task of 3+ steps (even one that only plans, audits or investigates) is `questlog`; call it again whenever a step starts or finishes and whenever the plan changes. A resumed session (after /clear, a handover or a restart note) reports first too: your first tool call is `questlog`. When you are told the plan it continues, keep that plan name and its steps, brought up to date from the handover; give a new plan name only for a different task. One call, no narration about it.',
+  'Your FIRST tool call on any task of 3+ steps (even one that only plans, audits or investigates) is `questlog`. A request to write a plan, list steps or plan a migration is such a task even when there is no code to read and no other tool to call: call `questlog` once before you write the answer. Call it again whenever a step starts or finishes and whenever the plan changes. A resumed session (after /clear, a handover or a restart note) reports first too: your first tool call is `questlog`. When you are told the plan it continues, keep that plan name and its steps, brought up to date from the handover; give a new plan name only for a different task. One call, no narration about it.',
   'Give `plan` as a 3-6 word name of the feature or job, and `steps` as the whole list each time, each step under 8 words.',
   'Add a `detail` (1-2 plain sentences) to a step when its label alone does not say what it covers; resend it with the whole list.',
   'Skip it for one-shot questions.',
