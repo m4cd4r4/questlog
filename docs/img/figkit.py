@@ -34,7 +34,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.font_manager import FontProperties  # noqa: E402
 from matplotlib.patches import FancyBboxPatch, Polygon  # noqa: E402
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 # --- palette ---------------------------------------------------------------------------
 # Hue slots from the Okabe-Ito set, chosen to stay apart for colour-blind readers.
@@ -56,6 +56,23 @@ PALETTE = {
 
 def set_accent(hex_colour: str) -> None:
     PALETTE["accent"] = hex_colour
+
+
+# Dark ground for GitHub's dark theme, served with <picture><source media="(prefers-color-scheme: dark)">.
+# A light figure on a dark README reads as a bright slab (Questlog, 2026-12-13); every figure ships both.
+DARK = {
+    "bg": "#161b22",
+    "card": "#0d1117",
+    "line": "#30363d",
+    "ink": "#e6edf3",
+    "grey": "#6e7681",
+    "grey_ink": "#9198a1",
+}
+
+
+def use_dark() -> None:
+    """Switch PALETTE to the dark ground in place; hue slots and the accent are unchanged."""
+    PALETTE.update(DARK)
 
 
 # --- fonts -----------------------------------------------------------------------------

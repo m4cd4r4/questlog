@@ -5,11 +5,11 @@
 With several Claude Code sessions open, every tab looks the same. You can't tell which one is doing what, or which one has stopped to wait for you.
 
 <picture>
-  <source media="(max-width: 600px)" srcset="docs/img/teaser-narrow.png">
-  <img src="docs/img/teaser.png" width="100%" alt="A sketch titled One panel shows what every session is doing, and which one needs you. On the left, under without questlog, four grey terminal tabs all read Claude Code, and below them the question: which one needs you? An arrow leads to the Questlog panel on the right, with one row per session, each numbered and coloured. 1, clay: Checkout flow for cart, with five progress segments, three filled, and the line now: Add tests, run npm test. 2, red: Rate limit the login route, with a red dot and the line Needs you: permission prompt. 3, amber: Move docs to Astro, with an amber play button and the line unfinished: reopen it where it stopped. 4, purple: This month, with a chevron and the line every plan, by repo, with its steps. The sketch has no numbers on it.">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/img/hero-narrow-dark.png">
+  <source media="(max-width: 600px)" srcset="docs/img/hero-narrow-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/hero-dark.png">
+  <img src="docs/img/hero-light.png" width="100%" alt="A drawn VS Code window with the Questlog sidebar open. It counts 3 sessions: 1 here, 1 needs you, 1 unfinished, above the All, Active and Unfinished filters. Under demo-shop, Checkout flow for cart, marked 1, is at 3 of 5 in this tab, now on Add tests, run npm test. Rate limit the login route, marked 2, has a red dot and the line Needs you: permission prompt. Under docs-site, Move docs to Astro is unfinished 3d, with a play button marked 3 and the tooltip Reopen session. In the status bar, the Questlog item reads 3/5 Checkout flow for cart, Add tests, run npm test, and its hover card lists the five steps, demo-shop on feat/checkout, the folder, and the session ID with Copy and Show panel links.">
 </picture>
-
-Questlog puts every session in one VS Code panel, with its plan, the step it is on and whether it needs you.
 
 1. **Plan: see what each session is doing.** Claude reports its plan and ticks off each step, so every session gets a card with the plan, the step it is on and how far it has got.
 2. **Needs you: spot the session that is waiting.** A session stopped on a permission prompt gets a red dot and the reason, so you know why nothing has moved.
@@ -46,14 +46,12 @@ Then delete `~/.claude/questlog/` if you don't want the session files.
 
 </details>
 
-## What you'll see first
-
-Start a new Claude Code session and give it a task with 3 or more steps, such as "Add a checkout flow with tests and a README note". A card shows up in the Questlog sidebar with the plan and ticks off each step. A quick question won't make a card.
-
 ## How it works
 
 <picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/img/how-it-works-narrow-dark.png">
   <source media="(max-width: 600px)" srcset="docs/img/how-it-works-narrow.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/how-it-works-dark.png">
   <img src="docs/img/how-it-works.png" width="100%" alt="A diagram titled Every session writes its plan to one folder, and one panel reads them all. On the left, a card for each Claude Code session; on the right, a card for the Questlog sidebar. Four rows join them, each with an arrow in its own colour and a pill saying when it acts. 1, Plan, clay, as each step starts or ends: the questlog tool, where Claude sends the plan and steps, feeds plan, step, progress, shown as Checkout flow for cart. 2, Needs you, red, while it waits: claude agents --json says a session is waiting, and the sidebar shows Needs you: permission prompt. 3, Pick up, amber, when you click play: the arrow points back, from an unfinished session with a play button to a Claude tab where the session opens again. 4, This month, purple, once a day: the mod moves old rows to the ledger, read by This month and /questlog-stats. Below, dashed clay arrows run from the session card into the store, ~/.claude/questlog/, one file per session, labelled the mod writes, and from the store up to the sidebar, labelled the extension reads.">
 </picture>
 
@@ -61,7 +59,7 @@ The mod gives Claude a `questlog` tool and keeps each session's plan in one file
 
 ## Watch a plan run
 
-Claude writes a plan and ticks each step off. You see it without opening anything.
+Start a new Claude Code session and give it a task with 3 or more steps, such as "Add a checkout flow with tests and a README note". A card shows up in the Questlog sidebar with the plan and ticks off each step. A quick question won't make a card.
 
 **1. Prompt**
 
@@ -81,7 +79,7 @@ Claude writes a plan and ticks each step off. You see it without opening anythin
 
 ## Features
 
-### See every session
+### Plan
 
 <img src="docs/img/hover-after.webp" alt="The bottom-left corner of VS Code with the hover card open above the Questlog item: Checkout flow for cart at 3 of 5, the five steps, demo-shop on feat/checkout, the folder, and the session ID with Copy and Show panel links." width="700">
 
@@ -96,7 +94,7 @@ Claude writes a plan and ticks each step off. You see it without opening anythin
 - Hover a card and click x to hide it. It comes back if the session updates.
 - The sidebar uses your VS Code theme colours, so it follows dark, light and high contrast.
 
-### Know what needs you
+### Needs you
 
 <img src="docs/img/spot.webp" alt="The Questlog sidebar: 3 sessions, the bar split blue, red and yellow for here 1, needs you 1, unfinished 1. Under demo-shop, Add checkout flow has a red dot and the line Needs you: permission prompt." width="700">
 
@@ -108,7 +106,7 @@ Claude writes a plan and ticks each step off. You see it without opening anythin
 - Another session can close a card that way (`questlog_close`). You can too: hover the card and click Close. The card names who closed it and each reason, and comes back if its own session reports again. Undo close takes it back.
 - A step can name a path that proves it done, such as a build output or a removed worktree. Once its session is gone, the card closes itself when every open step checks out ("Closed by check").
 
-### Pick up where you stopped
+### Pick up
 
 <img src="docs/img/pickup.webp" alt="An unfinished session, Add checkout flow at 2 of 5. Below, the same row on hover shows its buttons, and the pointer on the play button shows the tooltip Reopen session." width="700">
 
@@ -120,7 +118,7 @@ Claude writes a plan and ticks each step off. You see it without opening anythin
 - Parent plans: with a worktree registry, the sidebar shows each plan above the sessions of its repo.
 - Restart note: a freshly started session is told the contents of `restart-note.md`, and the sidebar shows it at the top.
 
-### In the terminal
+### This month and the terminal
 
 - The tab title shows the stage and plan.
 - A status line above the prompt shows the same. You can turn it off.
@@ -146,7 +144,7 @@ The mod works without the extension. The extension shows nothing without the mod
 
 ## Why not Claude Code's own session list?
 
-Claude Code can already list your running sessions and tell you if one is waiting (`claude agents`). Questlog adds what each one is doing: its plan, the step it's on, and how far it has got. A session you leave unfinished stays in the sidebar for up to 7 days, with a play button to open it again.
+Claude Code can already list your running sessions and tell you if one is waiting (`claude agents`). Questlog adds what each one is doing: its plan, the step it's on, and how far it has got.
 
 ## More
 
