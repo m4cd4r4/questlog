@@ -26,7 +26,7 @@ Laid out the way the parts sit (README, "Technical", and the code it names):
 from pathlib import Path
 
 from concepts import MONTH, NEEDS, PICKUP, PLAN
-from figkit import PALETTE, Canvas
+from figkit import PALETTE, Canvas, use_dark
 
 INK, MUTED = PALETTE["ink"], PALETTE["grey_ink"]
 
@@ -125,8 +125,13 @@ def draw_narrow(stem):
 
 
 def main():
+    global INK, MUTED
     draw_wide("how-it-works")
     draw_narrow("how-it-works-narrow")
+    use_dark()
+    INK, MUTED = PALETTE["ink"], PALETTE["grey_ink"]
+    draw_wide("how-it-works-dark")
+    draw_narrow("how-it-works-narrow-dark")
 
 
 if __name__ == "__main__":
