@@ -1,5 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, watch, writeFileSync, type FSWatcher } from "node:fs";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -96,6 +95,11 @@ function saveDismissed(id: string, updatedAt: number, liveIds: readonly string[]
     renameSync(tmp, dismissedPath());
     refresher.changed(DISMISSED_FILE);
   } catch (e) {
+    try {
+      rmSync(tmp, { force: true });
+    } catch {
+      // the warning below says what went wrong
+    }
     void vscode.window.showWarningMessage(`Questlog could not hide that session: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
@@ -104,11 +108,8 @@ const liveCachePath = () => join(rowsDir(), LIVE_CACHE_FILE);
 
 /** Swapped in whole, like the dismissed file, so a second window never reads half of it. */
 async function writeLiveCache(live: Map<string, LiveState> | undefined) {
-  const tmp = `${liveCachePath()}.${process.pid}.tmp`;
   try {
-    await mkdir(rowsDir(), { recursive: true });
-    await writeFile(tmp, encodeCache(Date.now(), live));
-    await rename(tmp, liveCachePath());
+    await writeWhole(liveCachePath(), encodeCache(Date.now(), live));
   } catch {
     // no cache: the next window to ask just asks for itself
   }

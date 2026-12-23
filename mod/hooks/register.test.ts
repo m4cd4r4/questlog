@@ -337,6 +337,59 @@ test('/clear: the session that follows takes on the cleared session\'s plan and 
   expect(told).toContain('Keep this plan name')
 })
 
+// No session.start here: /clear fires none, so the new session's questlog is empty, as it is in the host
+for (const [name, status] of [['work left', 'now'], ['a finished plan', 'done']] as const) {
+  test(`/clear with ${name}: the new session's row names its repo before any prompt, so another session can close it`, async ($, on) => {
+    const OLD = 'aaaaaaaa-0000-4000-8000-000000000001'
+    const done = status === 'done' ? 1 : 0
+    const row = JSON.stringify({ id: OLD, repo: 'repo', where: '', plan: 'Checkout flow', done, total: 1, now: '', updatedAt: 7, cwd: 'C:/work/repo', steps: [{ text: 'Wire form', status }] })
+    const w = { ...fresh(), files: { [`C:/cfg/questlog/${OLD}.json`]: row } as Record<string, string> }
+    const clock = mock.clock(on)
+    world(on, w)
+    on('classic.SessionStart', async () => ({}) as never)
+    await $.session.end({ reason: 'clear', sessionId: OLD } as never)
+    await $.classic.SessionStart({ source: 'clear' } as never)
+    await clock.settle()
+    const next = JSON.parse(w.files['C:/cfg/questlog/sess-1.json'])
+    expect([next.repo, next.continuedFrom]).toEqual(['repo', OLD])
+  })
+}
+
+test('a restart keeps the link to the session /clear replaced', async ($, on) => {
+  const OLD = 'aaaaaaaa-0000-4000-8000-000000000001'
+  const row = JSON.stringify({ id: 'sess-1', repo: 'repo', where: '', plan: 'Checkout flow', done: 0, total: 1, now: 'Wire form', updatedAt: 7, cwd: 'C:/work/repo', steps: [{ text: 'Wire form', status: 'now' }], continuedFrom: OLD })
+  const w = { ...fresh(), files: { 'C:/cfg/questlog/sess-1.json': row } as Record<string, string> }
+  const clock = mock.clock(on)
+  world(on, w)
+  await $.session.start(start)
+  await clock.settle()
+  await $.tool.call({ tool: 'mcp__questlog__questlog', tool_use_id: 't1', plan: 'Checkout flow', steps: [{ text: 'Wire form', status: 'done' }] } as never)
+  const next = JSON.parse(w.files['C:/cfg/questlog/sess-1.json'])
+  expect([next.done, next.continuedFrom]).toEqual([1, OLD])
+})
+
+test('a session that ends before it ever saved leaves no row', async ($, on) => {
+  const w = { ...fresh(), files: {} as Record<string, string> }
+  mock.clock(on)
+  world(on, w)
+  await $.session.end({ reason: 'exit', sessionId: 'sess-1' } as never)
+  expect(Object.keys(w.files)).toEqual([])
+})
+
+test('two steps marked now: the card keeps the first, and the answer says so', async ($, on) => {
+  const w = { ...fresh(), files: {} as Record<string, string> }
+  const clock = mock.clock(on)
+  world(on, w)
+  await $.session.start(start)
+  await clock.settle()
+  const call = (steps: unknown) => $.tool.call({ tool: 'mcp__questlog__questlog', tool_use_id: 't1', plan: 'P', steps } as never) as Promise<{ result?: unknown }>
+  const two = await call([{ text: 'a', status: 'now' }, { text: 'b', status: 'now' }])
+  expect(JSON.parse(w.files['C:/cfg/questlog/sess-1.json']).steps.map((s: { status: string }) => s.status)).toEqual(['now', 'todo'])
+  expect(String(two.result)).toContain('Only one step can be now')
+  const one = await call([{ text: 'a', status: 'done' }, { text: 'b', status: 'now' }])
+  expect(String(one.result)).toBe('Questlog updated: P 1/2')
+})
+
 test('/clear after a finished plan carries nothing: the next session starts empty and is told nothing', async ($, on) => {
   const OLD = 'aaaaaaaa-0000-4000-8000-000000000001'
   const row = JSON.stringify({ id: OLD, repo: 'repo', where: 'feat', plan: 'Checkout flow', done: 1, total: 1, now: '', updatedAt: 7, cwd: 'C:/work/repo', steps: [{ text: 'Add totals', status: 'done' }] })

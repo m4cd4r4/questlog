@@ -9,6 +9,14 @@ All notable changes to the Questlog mod and VS Code extension (called Session Co
 
 ### Changed
 - A request to write a plan now gets a card on the panel. Claude used to skip the card when there was no code to read, so a planning-only session did not show up.
+- Only one step can be "now". When Claude marks several, the card keeps the first, the rest wait as to do, and Claude is told so.
+
+### Fixed
+- After `/clear`, the new session's card names its repo straight away. Before, it had none until the next prompt, so no other session could close it.
+- A session continued by `/clear` keeps its link to the earlier session through a restart. The link was lost on the first save after one.
+- A session opened by cornerman's relay is no longer titled with the relay's own prompt.
+- A session that ends before it did anything no longer leaves an empty row, which was later filed under January 1970.
+- The extension clears its temporary file when it cannot replace the real one. It used to leave one behind each time.
 
 ## 1.2.0 - 2026-11-22
 

@@ -149,6 +149,27 @@ test('topicOf: an injected tag block is not a topic', () => {
 
 test('topicOf: the clear-resume relay prompt is not a topic', () => {
   expect(topicOf('Continue from the clear-resume handover that was just loaded.')).toBe('')
+  // the relay's name since it was renamed
+  expect(topicOf('Continue from the cornerman handover that was just loaded.')).toBe('')
+})
+
+test('stepsFromInput: only the first step marked now stays now, the rest wait as todo', () => {
+  const given = [{ text: 'a', status: 'done' }, { text: 'b', status: 'now' }, { text: 'c', status: 'now', detail: 'kept' }, { text: 'd', status: 'todo' }]
+  expect(stepsFromInput(given)).toEqual([{ text: 'a', status: 'done' }, { text: 'b', status: 'now' }, { text: 'c', status: 'todo', detail: 'kept' }, { text: 'd', status: 'todo' }])
+})
+
+test('rowToWrite: the session a row continues is never lost by a later write, with a plan or without', () => {
+  const saved: Row = rowOf('s2', { ...EMPTY, plan: 'P', steps: [{ text: 'a', status: 'now' }], continuedFrom: 's1', updatedAt: 5 })
+  expect(rowToWrite(saved, 's2', { ...EMPTY, plan: 'P', updatedAt: 9 }, false, '/w').continuedFrom).toBe('s1')
+  const bare: Row = rowOf('s2', { ...EMPTY, continuedFrom: 's1', updatedAt: 5 })
+  expect(rowToWrite(bare, 's2', { ...EMPTY, updatedAt: 9 }, false, '/w').continuedFrom).toBe('s1')
+  expect('continuedFrom' in rowToWrite(undefined, 's2', { ...EMPTY, updatedAt: 9 }, false, '/w')).toBe(false)
+})
+
+test('rowToWrite: a questlog that never saved does not date a saved row back to 1970', () => {
+  const saved: Row = rowOf('s1', { ...EMPTY, repo: 'myapp', updatedAt: 5 })
+  const kept = rowToWrite(saved, 's1', EMPTY, true, '/w')
+  expect([kept.updatedAt, kept.repo, kept.ended]).toEqual([5, 'myapp', true])
 })
 
 test('sessionTitleOf: plan, else topic, sent only when it changes, never the bare repo', () => {

@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Questlog, Step } from '../types'
 import {
-  CLI_PATH_FILE, CLOSE_EXT, EMPTY, MIGRATED_MARKER, NOTE_FILE, OLD_DATA_DIR, PANE_POLL_MS, SCAN_CACHE_FILE, WORKTREES_DIR, accountSteps, cliPathOf, worktreeContext, bar, carryContext, carryFrom, claudeDir, closeOf, detailText, filesToMigrate, isClosed, noteContext, headingOf, newlyDone, paneOpenOf, pickCard, restoreFrom, rowToWrite, sessionTitleOf, sessionsReport,
+  CLI_PATH_FILE, CLOSE_EXT, EMPTY, MIGRATED_MARKER, NOTE_FILE, OLD_DATA_DIR, PANE_POLL_MS, SCAN_CACHE_FILE, WORKTREES_DIR, accountSteps, cliPathOf, worktreeContext, bar, carryContext, carryFrom, claudeDir, closeOf, detailText, extraNowNote, filesToMigrate, isClosed, noteContext, headingOf, newlyDone, paneOpenOf, pickCard, restoreFrom, rowToWrite, sessionTitleOf, sessionsReport,
   movesWork, sameReport, stage, statusText, stepsFromInput, tagModeOf, tagOf, tagToShow, title, topicOf, turnEndNudge, whereFromGit, whereLabel,
 } from './lib'
 import type { Close, Row, TagMode } from './lib'
@@ -108,7 +108,10 @@ async function writeRow($: EngineInterface, c: Questlog, ended: boolean) {
   const dir = await rowsDir($)
   if (!dir) return
   const id = await $.session.id()
-  const row = rowToWrite(await readRow($), id, c, ended, await $.session.root())
+  const existing = await readRow($)
+  // Ended before anything was saved: a row dated 0 says nothing, and retention would ledger it under 1970-01
+  if (ended && !existing && !c.updatedAt) return
+  const row = rowToWrite(existing, id, c, ended, await $.session.root())
   await $.fs.write(`${dir}/questlog/${id}.json`, JSON.stringify(row)).catch(() => undefined)
 }
 
@@ -339,6 +342,9 @@ export const register: Register = (on, options) => {
     if (source === 'compact') return r
     const added: string[] = []
     if (source === 'clear') {
+      // /clear fires no session.start, so the new session's row would name no repo until the next prompt, and
+      // questlog_close, which looks only in its own repo, could not reach it
+      await refreshWhere($).catch(() => undefined)
       // The continuing session is told the plan it carries, so it keeps the name and does not write a new one
       const carried = await linkCleared($)
       if (carried) added.push(carried)
@@ -405,7 +411,8 @@ export const register: Register = (on, options) => {
     }), true)
     toolsSinceReport = 0
     const { done, total } = stage(c.steps)
-    return { result: `Questlog updated: ${c.plan || '(no plan)'} ${done}/${total}` }
+    const note = extraNowNote(input.steps, c.steps)
+    return { result: `Questlog updated: ${c.plan || '(no plan)'} ${done}/${total}${note ? `. ${note}` : ''}` }
   }).catch(() => ({ result: 'Questlog update failed; carry on.' }))
 
   // Who closed it comes from this session, never from the model's input
