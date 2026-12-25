@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -87,6 +87,11 @@ test("written whole into a temp folder, cli.json reads back through cliPathOf, a
     await writeWhole(file, cliPathText(join(dir, "acme-ext-2")));
     assert.equal(cliPathOf(await readFile(file, "utf8")), cliOf(join(dir, "acme-ext-2")));
     assert.deepEqual(await readdir(dirname(file)), [CLI_PATH_FILE]);
+    // A folder in the target's place makes the swap fail, as a file another window has open does on Windows
+    const taken = join(dirname(file), "taken");
+    await mkdir(join(taken, "x"), { recursive: true });
+    await assert.rejects(writeWhole(taken, "new"));
+    assert.deepEqual((await readdir(dirname(file))).sort(), [CLI_PATH_FILE, "taken"].sort());
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

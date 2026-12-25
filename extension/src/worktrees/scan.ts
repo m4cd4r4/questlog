@@ -176,6 +176,8 @@ export type FsLike = {
   writeFile: (path: string, data: string) => Promise<unknown>;
   rename: (from: string, to: string) => Promise<unknown>;
   readFile: (path: string, encoding: "utf8") => Promise<string>;
+  /** Clears the temp file a failed swap leaves; a stand-in without one leaves it. */
+  unlink?: (path: string) => Promise<unknown>;
 };
 
 const nodeFs: FsLike = {
@@ -183,6 +185,7 @@ const nodeFs: FsLike = {
   writeFile: (p, d) => fsp.writeFile(p, d),
   rename: (a, b) => fsp.rename(a, b),
   readFile: (p, e) => fsp.readFile(p, e),
+  unlink: (p) => fsp.unlink(p),
 };
 
 /** The cache file's name, inside the `worktrees` subfolder of Questlog's folder. */
@@ -194,13 +197,19 @@ export const defaultScanPath = (env: Record<string, string | undefined> = proces
 
 /**
  * Write the whole file or none of it: a temp file beside it, then a rename. `tag` keeps two writers' temp
- * files apart. Nothing here blocks, so the extension host can call it.
+ * files apart. A swap that fails (on Windows, when another window has the target open) takes its temp file
+ * with it, then throws. Nothing here blocks, so the extension host can call it.
  */
 export const writeWhole = async (file: string, text: string, fs: FsLike = nodeFs, tag: string = `${process.pid}.${Date.now()}`): Promise<void> => {
   await fs.mkdir(dirname(file), { recursive: true });
   const tmp = `${file}.${tag}.tmp`;
-  await fs.writeFile(tmp, text);
-  await fs.rename(tmp, file);
+  try {
+    await fs.writeFile(tmp, text);
+    await fs.rename(tmp, file);
+  } catch (e) {
+    await fs.unlink?.(tmp).catch(() => undefined);
+    throw e;
+  }
 };
 
 export const writeScan = (file: string, data: ScanFile, fs: FsLike = nodeFs): Promise<void> => writeWhole(file, JSON.stringify(data), fs);

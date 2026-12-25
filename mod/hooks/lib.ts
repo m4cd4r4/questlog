@@ -119,9 +119,21 @@ export const linkFromInput = (v: unknown): string | undefined => {
   return clean.length <= 400 && LINK.test(clean) ? clean : undefined
 }
 
+// One step is under way at a time: the first marked now, the one the panel already showed, and later ones wait as todo
+const oneNow = (steps: readonly Step[]): Step[] => {
+  const first = steps.findIndex(s => s.status === 'now')
+  return steps.map((s, i) => (s.status === 'now' && i !== first ? { ...s, status: 'todo' } : s))
+}
+
+/** What the model is told when it marked several steps now, so the next report is right; '' when it did not. */
+export const extraNowNote = (input: unknown, kept: readonly Step[]) => {
+  const marked = Array.isArray(input) ? input.filter((s: any) => s && typeof s.text === 'string' && s.status === 'now').length : 0
+  return marked > 1 ? `Only one step can be now: kept "${stage(kept).now}", the other ${marked - 1} set to todo. Send the list again if that is wrong.` : ''
+}
+
 // The tool's `steps` input as clean Steps: text capped, bad status falls to todo, detail kept only when it says something
 export const stepsFromInput = (input: unknown): Step[] =>
-  Array.isArray(input)
+  oneNow(Array.isArray(input)
     ? input
         .filter((s: any) => s && typeof s.text === 'string')
         .map((s: any): Step => {
@@ -134,7 +146,7 @@ export const stepsFromInput = (input: unknown): Step[] =>
           const link = linkFromInput(s.link)
           return { ...step, ...(detail ? { detail } : {}), ...(check ? { check } : {}), ...(link ? { link } : {}) }
         })
-    : []
+    : [])
 
 export const newlyDone =(before: readonly Step[], after: readonly Step[]) =>
   after.filter(s => s.status === 'done' && !before.some(b => b.text === s.text && b.status === 'done'))
@@ -146,8 +158,8 @@ export const topicOf = (prompt: string) => {
     .replace(/<([a-z][\w-]*)>[\s\S]*?<\/\1>/gi, '')
     .replace(/<[a-z][\w-]*>[\s\S]*$/i, '')
   const line = typed.trim().split(/\r?\n/)[0] ?? ''
-  // clear-resume's relay prompt opens every resumed session: it names no task and every resumed tab would share it
-  if (/^continue from the clear-resume handover\b/i.test(line)) return ''
+  // cornerman's relay prompt (clear-resume before its rename) opens every resumed session: it names no task and every resumed tab would share it
+  if (/^continue from the (cornerman|clear-resume) handover\b/i.test(line)) return ''
   return line.split(/\s+/).filter(Boolean).length >= 4 ? cut(line, 48) : ''
 }
 
@@ -353,10 +365,13 @@ export const carryContext = (old: Row) => {
   ].join('\n')
 }
 
-// The row to put on disk: an empty questlog must not replace a row that holds a plan
+// The row to put on disk: an empty questlog must not replace a row that holds a plan, nor one that never saved
+// (updatedAt 0) a row that has a date
 export const rowToWrite = (existing: Row | undefined, id: string, c: Questlog, ended: boolean, cwd: string): Row => {
-  const wipes = isEmpty(c) && existing && (existing.plan || (existing.steps?.length ?? 0) > 0)
-  const row = wipes ? { ...existing, ended } : rowOf(id, c, ended, cwd)
+  const wipes = isEmpty(c) && existing && (existing.plan || (existing.steps?.length ?? 0) > 0 || !c.updatedAt)
+  // A restart empties the questlog, and the session this one continues is only on the row by then: it never changes
+  const continuedFrom = c.continuedFrom ?? existing?.continuedFrom
+  const row = { ...(wipes ? { ...existing, ended } : rowOf(id, c, ended, cwd)), ...(continuedFrom ? { continuedFrom } : {}) }
   // The first write stamps it; a row from before startedAt existed keeps saying nothing rather than a wrong date
   const startedAt = existing ? existing.startedAt : c.updatedAt || undefined
   return startedAt === undefined ? row : { ...row, startedAt }
