@@ -134,7 +134,12 @@
         "questlog.worktrees.enabled": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Show a Worktrees block under each repo, saying which git worktrees can be closed. Off hides the block and stops this window from scanning. `questlog-wt scan` still works."
+          "markdownDescription": "Show the Worktrees section, saying which git worktrees can be closed. The Worktrees checkbox under Settings in the panel changes this setting. Off hides the section and stops scanning. `questlog-wt scan` still works."
+        },
+        "questlog.month.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the This month section. The This month checkbox under Settings in the panel changes this setting. The month is still recorded when it is off."
         },
         "questlog.worktrees.scanMinutes": {
           "type": "number",

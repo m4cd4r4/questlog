@@ -111,7 +111,7 @@ test("persisted open keys for cards, steps and ended lines of repos no longer sh
 
 test("This month: a section after the sessions with its count, the outcome lines and one line per repo; closed by hand it keeps only its heading", () => {
   const month = { sessions: 3, head: "November 2026: 3 sessions", lines: ["2 finished · 1 closed", "9 of 12 steps done"], repos: [{ repo: "r", line: "r · 2 sessions · 1 finished · 5 of 8 steps", plans: [] }] };
-  const model = { summary, groups: [{ repo: "shop", cards: [card("a")], ended: [] }], note: [], month };
+  const model = { summary, groups: [{ repo: "shop", cards: [card("a")], ended: [] }], note: [], month, monthOn: true };
   const els = walk(render(model));
   const sec = els.find((e) => e.className === "sec" && e.textContent.startsWith("This month"));
   assert.ok(sec, "the section heading is drawn");
@@ -126,7 +126,7 @@ test("This month: a repo opens to its finished plans, a plan to its steps with n
   const steps = [{ status: "done", text: "Open PR", detail: "Squash-merged.", link: "https://example.test/pr/7" }, { status: "done", text: "Tidy" }];
   const plan = { id: "p1", title: "Ship checkout", meta: "2 of 2 · 21 Nov", hasSteps: true };
   const repos = ["a", "b", "c", "d", "e", "f", "g"].map((repo, i) => ({ repo, line: repo + " · 1 session", plans: i === 0 ? [plan] : [] }));
-  const model = { summary, groups: [], note: [], month: { sessions: 7, head: "November 2026: 7 sessions", lines: [], repos } };
+  const model = { summary, groups: [], note: [], monthOn: true, month: { sessions: 7, head: "November 2026: 7 sessions", lines: [], repos } };
   const texts = (root: ReturnType<typeof render>, cls: string) => walk(root).filter((e) => e.className.split(" ").includes(cls)).map((e) => e.textContent);
   const shut = render(model);
   assert.deepEqual(texts(shut, "repo"), ["a · 1 session", "b · 1 session", "c · 1 session", "d · 1 session", "e · 1 session"]);

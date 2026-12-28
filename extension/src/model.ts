@@ -3,7 +3,7 @@ import { accountedSteps, ago, canResume, doneOf, endedRows, groupByRepo, hasWork
 import { plansForRepo, planOnlyRepos, sliceLabel, type ParentPlan, type SliceState } from "./plans.ts";
 
 import type { LiveState } from "./live.ts";
-import { byName, sameName } from "./worktrees/listing.ts";
+import { byName } from "./worktrees/listing.ts";
 import { repoNameOf } from "./worktrees/names.ts";
 import type { ScanFile } from "./worktrees/scan.ts";
 import { sliceViews } from "./worktrees/slices.ts";
@@ -40,26 +40,32 @@ export type Card = {
   closedBy?: { tag: string; plan: string; evidence: string };
 };
 
-/**
- * `ended`: tabs closed with steps left, drawn behind one collapsed line and left out of the summary.
- * `worktrees`: the scanned repos of this name, one block each, drawn after the cards and before the ended line;
- * left out when the scan holds none.
- */
-export type GroupModel = { repo: string; cards: Card[]; ended: Card[]; worktrees?: BlockModel[] };
+/** `ended`: tabs closed with steps left, drawn behind one collapsed line and left out of the summary. */
+export type GroupModel = { repo: string; cards: Card[]; ended: Card[] };
 
 /** The rows of a block the page shows before any click: the first ten that are not Closable. */
 export const WT_ROWS_SHOWN = 10;
 /**
- * A Worktrees block as it travels with every model. With 320 worktrees every row measured 121 KB on each
+ * One repo's worktrees as they travel with every model. With 320 worktrees every row measured 121 KB on each
  * refresh, so only the rows shown before a click are sent: the first `WT_ROWS_SHOWN` that are not Closable.
  * `more` counts the other rows that are not Closable, `closable` the Closable ones; the page asks for a
- * block's rows (worktreeRows) when the person opens either.
+ * block's rows (worktreeRows) when the person opens either. `repo` names the block and `total` counts its
+ * worktrees, 0 when the repo could not be read.
  */
-export type BlockModel = Omit<WorktreeBlock, "rows"> & { rows: WorktreeRow[]; more: number; closable: number };
+export type BlockModel = Omit<WorktreeBlock, "rows"> & { repo: string; rows: WorktreeRow[]; total: number; more: number; closable: number };
+/** The Worktrees section: its checkbox under Settings (`on`), and one block per scanned repo. */
+export type WorktreesModel = { on: boolean; total: number; blocks: BlockModel[] };
 
 const sentBlock = (b: WorktreeBlock): BlockModel => {
   const rest = b.rows.filter((r) => r.verdict !== "closable");
-  return { ...b, rows: rest.slice(0, WT_ROWS_SHOWN), more: Math.max(0, rest.length - WT_ROWS_SHOWN), closable: b.rows.length - rest.length };
+  return { ...b, repo: repoNameOf(b.repoPath), total: b.rows.length, rows: rest.slice(0, WT_ROWS_SHOWN), more: Math.max(0, rest.length - WT_ROWS_SHOWN), closable: b.rows.length - rest.length };
+};
+
+/** The blocks in the order shown: repos with something closable first, then by name. */
+const worktreesModel = (scan: ScanFile | undefined, plans: readonly ParentPlan[], now: number, on: boolean): WorktreesModel => {
+  const blocks = on ? worktreeBlocks(scan, plans, now).map(sentBlock) : [];
+  blocks.sort((a, b) => Number(b.closable > 0) - Number(a.closable > 0) || byName(a.repo, b.repo));
+  return { on, total: blocks.reduce((n, b) => n + b.total, 0), blocks };
 };
 
 /**
@@ -91,7 +97,7 @@ export const MONTH_PLANS_SHOWN = 30;
  * `worktreeNote`: one line about the worktree scan (first scan running, or a scan over a day old), else empty.
  * `worktreeScanAt`: when the scan shown was written, 0 for none; the page asks again for rows it holds when it moves.
  */
-export type ViewModel = { summary: Summary; groups: GroupModel[]; note: string[]; month: MonthModel; worktreeNote: string; worktreeScanAt: number };
+export type ViewModel = { summary: Summary; groups: GroupModel[]; worktrees: WorktreesModel; note: string[]; month: MonthModel; monthOn: boolean; worktreeNote: string; worktreeScanAt: number };
 
 const SLICE_STEP: Record<SliceState, CardStep["status"]> = { done: "done", working: "now", blocked: "blocked", due: "todo", held: "todo", ready: "todo" };
 
@@ -114,6 +120,10 @@ export type ModelInput = {
   scan?: ScanFile;
   /** A worktree scan is running in this window. */
   scanning?: boolean;
+  /** The questlog.worktrees.enabled setting; off sends no block and no note. On when left out. */
+  worktreesOn?: boolean;
+  /** The questlog.month.enabled setting; off, the page draws no This month. On when left out. */
+  monthOn?: boolean;
 };
 
 const sessionCard = (r: Row, now: number, focusedId?: string, openTags: ReadonlySet<string> = new Set(), folders: readonly string[] = [], live?: ReadonlyMap<string, LiveState>): Card => {
@@ -215,32 +225,19 @@ export const monthPlanSteps = (rows: readonly Row[], ledger: readonly StatEntry[
   return (lines[0]?.steps ?? []).map(stepOf);
 };
 
-export const buildModel = ({ rows, plans, note, now, focusedId, dismissed, openTags, folders, live, ledger = [], scan, scanning }: ModelInput): ViewModel => {
+export const buildModel = ({ rows, plans, note, now, focusedId, dismissed, openTags, folders, live, ledger = [], scan, scanning, worktreesOn = true, monthOn = true }: ModelInput): ViewModel => {
   const visible = visibleRows(rows, now, dismissed);
   const sessionGroups = groupByRepo(visible);
   const endedGroups = groupByRepo(endedRows(rows, now, dismissed));
   const named = [...sessionGroups.map((g) => g.repo), ...endedGroups.map((g) => g.repo).filter((r) => !sessionGroups.some((g) => g.repo === r))];
-  const withPlans = [...named, ...planOnlyRepos(plans, named)];
-  // A scanned repo joins the group of its name; one with linked worktrees and no group gets its own, after the others, in name order
-  const blocks = worktreeBlocks(scan, plans, now);
-  const extra: string[] = [];
-  for (const b of blocks) {
-    const name = repoNameOf(b.repoPath);
-    if (b.rows.length > 0 && name && ![...withPlans, ...extra].some((r) => sameName(r, name))) extra.push(name);
-  }
-  extra.sort(byName);
-  const repos = [...withPlans, ...extra];
+  const repos = [...named, ...planOnlyRepos(plans, named)];
   const card = (r: Row) => sessionCard(r, now, focusedId, openTags, folders, live);
-  const groups: GroupModel[] = repos.map((repo, i) => {
+  const groups: GroupModel[] = repos.map((repo) => {
     const rs = sessionGroups.find((g) => g.repo === repo)?.rows ?? [];
-    // Two groups whose names differ only in letter case: the first one takes the blocks
-    const first = repos.findIndex((r) => sameName(r, repo)) === i;
-    const mine = first ? blocks.filter((b) => sameName(repoNameOf(b.repoPath), repo)) : [];
     return {
       repo,
       cards: [...plansForRepo(plans, repo).map((p) => planCard(p, scan)), ...rs.map(card)],
       ended: (endedGroups.find((g) => g.repo === repo)?.rows ?? []).map(card),
-      ...(mine.length > 0 ? { worktrees: mine.map(sentBlock) } : {}),
     };
   });
   const cards = groups.flatMap((g) => g.cards);
@@ -251,12 +248,17 @@ export const buildModel = ({ rows, plans, note, now, focusedId, dismissed, openT
   return {
     summary: { sessions: sessionCards.length, here: count("here"), running: count("run"), waiting: count("wait"), held: count("held"), idle: count("idle") + count("closed") },
     groups,
+    worktrees: worktreesModel(scan, plans, now, worktreesOn),
     note: [...note],
     month: monthModel(rows, ledger, now),
-    worktreeNote: worktreeNote(scan, scanning === true, now),
+    monthOn,
+    worktreeNote: worktreesOn ? worktreeNote(scan, scanning === true, now) : "",
     worktreeScanAt: scan?.scannedAt ?? 0,
   };
 };
+
+/** The sections with a checkbox under Settings on the page; each is the setting questlog.<section>.enabled. */
+export type Section = "worktrees" | "month";
 
 /** The webview messages the host honours; anything else is dropped. */
 export type WebMessage =
@@ -275,6 +277,7 @@ export type WebMessage =
   | { type: "closeWorktree"; path: string }
   | { type: "closeAllSafe"; repoPath: string }
   | { type: "worktreeRows"; repoPath: string }
+  | { type: "setSection"; section: Section; on: boolean }
   | { type: "openNote" }
   | { type: "openLink"; url: string }
   | { type: "monthSteps"; id: string };
@@ -326,6 +329,11 @@ export const parseMessage = (v: unknown): WebMessage | undefined => {
     case "worktreeRows": {
       const repoPath = (v as { repoPath?: unknown }).repoPath;
       return typeof repoPath === "string" && repoPath.length > 0 && repoPath.length <= 1024 ? { type: "worktreeRows", repoPath } : undefined;
+    }
+    case "setSection": {
+      // Only the two sections, so the page cannot name another setting
+      const { section, on } = v as { section?: unknown; on?: unknown };
+      return (section === "worktrees" || section === "month") && typeof on === "boolean" ? { type: "setSection", section, on } : undefined;
     }
     default:
       return undefined;

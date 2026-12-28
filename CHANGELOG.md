@@ -2,6 +2,12 @@
 
 All notable changes to the Questlog mod and VS Code extension (called Session Compass before 1.0.0). Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The mod and the extension are versioned separately until 1.0.0.
 
+## Unreleased
+
+### Changed
+- Worktrees have their own section below the sessions, closed until you click it, with one line per repo. They used to sit open under every repo.
+- A Settings section at the bottom of the panel, closed until you click it, holds two checkboxes: Worktrees and This month. Each shows or hides its section in every window. Worktrees off also stops the scanning.
+
 ## 1.3.0 - 2026-12-28
 
 ### Added

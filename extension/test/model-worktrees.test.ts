@@ -1,9 +1,9 @@
-// The worktree scan joined to the sidebar's model: blocks in repo groups, live slice facts on plan cards,
+// The worktree scan joined to the sidebar's model: one block per repo beside the groups, live slice facts on plan cards,
 // the note above the groups, and the size of what is sent to the page.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildModel, parseMessage, WT_ROWS_SHOWN, worktreeRowsOf } from "../src/model.ts";
-import { GONE_MS, STALE_MS, type Row } from "../src/rows.ts";
+import { GONE_MS, type Row } from "../src/rows.ts";
 import type { ParentPlan } from "../src/plans.ts";
 import { FOLDER_NOT_FOUND } from "../src/worktrees/run.ts";
 import type { ScanFile, ScannedRepo } from "../src/worktrees/scan.ts";
@@ -24,15 +24,19 @@ const acme = (root = "/work/acme-app") => scannedRepo(root, [
 test("buildModel with no scan has no worktree blocks and an empty worktree note", () => {
   const m = buildModel(input([row({ repo: "acme-app" })]));
   assert.equal(m.worktreeNote, "");
-  assert.equal(m.groups.some((g) => "worktrees" in g), false);
+  assert.deepEqual(m.worktrees, { on: true, total: 0, blocks: [] });
 });
 
-test("buildModel joins a scanned repo to the session group of its name, whatever the letter case", () => {
+test("buildModel keeps the worktrees apart from the session groups, one block per repo with its counts", () => {
   const m = buildModel({ ...input([row({ repo: "Acme-App" })]), scan: scanOf([acme()]) });
   assert.deepEqual(m.groups.map((g) => g.repo), ["Acme-App"]);
-  const [block] = m.groups[0].worktrees!;
+  assert.equal("worktrees" in m.groups[0], false);
+  assert.equal(m.worktrees.total, 3);
+  const [block] = m.worktrees.blocks;
+  assert.equal(block.repo, "acme-app");
   assert.equal(block.repoPath, "/work/acme-app");
   assert.equal(block.count, "3 worktrees: 1 closable, 1 needs you, 1 in flight");
+  assert.equal(block.total, 3);
   // Three worktrees of one repo in one parent folder, each keyed by its own path: the two shown before a click
   // travel with the model, the Closable one is counted and sent when its toggle is opened
   assert.deepEqual(block.rows.map((r) => r.path), ["/work/acme-app-feature-a", "/work/acme-app-feature-b"]);
@@ -43,56 +47,55 @@ test("buildModel joins a scanned repo to the session group of its name, whatever
   assert.equal(m.summary.sessions, 1);
 });
 
-test("buildModel joins a scanned repo to a group that holds only ended tabs, and keeps the ended cards apart", () => {
-  const ended = row({ id: "e", repo: "acme-app", total: 3, done: 1, ended: true, updatedAt: NOW - STALE_MS - 1 });
-  const m = buildModel({ ...input([ended]), scan: scanOf([acme()]) });
-  const g = m.groups.find((x) => x.repo === "acme-app")!;
-  assert.equal(m.groups.filter((x) => x.repo.toLowerCase() === "acme-app").length, 1);
-  assert.equal(g.worktrees!.length, 1);
-  assert.deepEqual(g.ended.map((c) => c.id), ["e"]);
-  assert.equal(g.cards.some((c) => c.id === "e"), false);
-});
-
-test("buildModel gives a scanned repo with no session its own group, after the others and in name order", () => {
-  const zeta = scannedRepo("/work/zeta", [scannedWt("/work/zeta", "main", { main: true }), scannedWt("/work/zeta-a", "feat/a")]);
-  const beta = scannedRepo("/work/Beta", [scannedWt("/work/Beta", "main", { main: true }), scannedWt("/work/Beta-a", "feat/a")]);
+test("a scanned repo with no session gets no group; the blocks run closable first, then by name", () => {
+  const plain = (root: string) => scannedRepo(root, [scannedWt(root, "main", { main: true }), scannedWt(`${root}-a`, "feat/a")]);
   const solo = scannedRepo("/work/solo", [scannedWt("/work/solo", "main", { main: true })]);
   const broken = scannedRepo("/work/broken", [], { error: "git worktree list timed out" });
-  const plan: ParentPlan = { name: "Big job", repo: "other", slices: [] };
-  const m = buildModel({ ...input([row({ repo: "r" })], { plans: [plan] }), scan: scanOf([zeta, solo, broken, beta]) });
-  assert.deepEqual(m.groups.map((g) => g.repo), ["r", "other", "Beta", "zeta"]);
-  assert.deepEqual(m.groups.map((g) => g.worktrees?.length ?? 0), [0, 0, 1, 1]);
-  assert.deepEqual(m.groups[2].cards, []);
-  assert.deepEqual(m.groups[2].ended, []);
-  assert.equal(m.summary.sessions, 1);
+  const m = buildModel({ ...input([row({ repo: "r" })]), scan: scanOf([plain("/work/zeta"), solo, broken, plain("/work/Beta"), acme("/work/omega")]) });
+  assert.deepEqual(m.groups.map((g) => g.repo), ["r"]);
+  assert.deepEqual(m.worktrees.blocks.map((b) => b.repo), ["omega", "Beta", "broken", "zeta"]);
+  assert.equal(m.worktrees.total, 5);
+  const bad = m.worktrees.blocks[2];
+  assert.equal(bad.count, "could not read: git worktree list timed out");
+  assert.equal(bad.total, 0);
+  assert.deepEqual(bad.rows, []);
 });
 
-test("buildModel shows an unreadable repo's error in the group of its name", () => {
-  const broken = scannedRepo("/work/acme-app", [], { error: "git worktree list timed out" });
-  const m = buildModel({ ...input([row({ repo: "acme-app" })]), scan: scanOf([broken]) });
-  assert.equal(m.groups[0].worktrees![0].count, "could not read: git worktree list timed out");
-  assert.deepEqual(m.groups[0].worktrees![0].rows, []);
-});
-
-test("buildModel puts two scanned repos of one name in one group, each block named by its main checkout", () => {
-  const m = buildModel({ ...input([row({ repo: "acme-app" })]), scan: scanOf([acme("/work/acme-app"), acme("/other/acme-app")]) });
-  assert.deepEqual(m.groups.map((g) => g.repo), ["acme-app"]);
-  assert.deepEqual(m.groups[0].worktrees!.map((b) => b.repoPath), ["/work/acme-app", "/other/acme-app"]);
-  const none = buildModel({ ...input([]), scan: scanOf([acme("/work/acme-app"), acme("/other/Acme-App")]) });
-  assert.deepEqual(none.groups.map((g) => g.repo), ["acme-app"]);
-  assert.equal(none.groups[0].worktrees!.length, 2);
+test("two scanned repos of one name are two blocks, each named by its main checkout", () => {
+  const m = buildModel({ ...input([]), scan: scanOf([acme("/work/acme-app"), acme("/other/Acme-App")]) });
+  assert.deepEqual(m.groups, []);
+  assert.deepEqual(m.worktrees.blocks.map((b) => b.repoPath), ["/work/acme-app", "/other/Acme-App"]);
 });
 
 test("buildModel gives a folder that is no repo neither a block nor a group", () => {
   const m = buildModel({ ...input([]), scan: scanOf([scannedRepo("/work/gone", [], { error: FOLDER_NOT_FOUND })]) });
   assert.deepEqual(m.groups, []);
+  assert.deepEqual(m.worktrees.blocks, []);
+});
+
+test("with worktrees switched off the model says so and carries no block or note, even with a scan in hand", () => {
+  const m = buildModel({ ...input([row({ repo: "acme-app" })]), scan: scanOf([acme()], NOW - 26 * 60 * 60 * 1000), worktreesOn: false });
+  assert.deepEqual(m.worktrees, { on: false, total: 0, blocks: [] });
+  assert.equal(m.worktreeNote, "");
+  assert.equal(m.groups[0].cards.length, 1);
+});
+
+test("the model says whether This month is on, on unless the setting says off", () => {
+  assert.equal(buildModel(input([])).monthOn, true);
+  assert.equal(buildModel({ ...input([]), monthOn: false }).monthOn, false);
+});
+
+test("parseMessage takes setSection for the two sections with true or false only, so the page cannot name another setting", () => {
+  for (const section of ["worktrees", "month"]) for (const on of [true, false]) assert.deepEqual(parseMessage({ type: "setSection", section, on }), { type: "setSection", section, on });
+  for (const on of [undefined, "false", 0, null]) assert.equal(parseMessage({ type: "setSection", section: "month", on }), undefined, String(on));
+  for (const section of [undefined, "", "resumeCommand", "worktrees.removeCommand", 1]) assert.equal(parseMessage({ type: "setSection", section, on: true }), undefined, String(section));
 });
 
 test("buildModel takes a row's plan and wave from the plans it already holds", () => {
   const plan: ParentPlan = { name: "Pricing", repo: "acme-app", slices: [{ slug: "a", label: "S2", wave: "1", state: "working", why: "", resume: "", worktree: "/work/acme-app-feature-a" }] };
   const m = buildModel({ ...input([], { plans: [plan] }), scan: scanOf([acme()]) });
   assert.deepEqual(m.groups.map((g) => g.repo), ["acme-app"]);
-  assert.ok(m.groups[0].worktrees![0].rows[0].facts.includes("plan Pricing, S2"));
+  assert.ok(m.worktrees.blocks[0].rows[0].facts.includes("plan Pricing, S2"));
 });
 
 test("buildModel carries the worktree note for a first scan and for an old one", () => {
@@ -205,7 +208,7 @@ test("with 320 seeded worktrees the worktree part of the model stays under 100 K
   const repos = many();
   const scan = scanOf(repos);
   const m = buildModel({ ...input(repos.map((x, i) => row({ id: `s${i}`, repo: x.path.split("/").pop()! }))), scan });
-  const blocks = m.groups.flatMap((g) => g.worktrees ?? []);
+  const blocks = m.worktrees.blocks;
   assert.equal(blocks.length, 16);
   // Every block counts all 20 of its worktrees: the rows sent, plus the ones behind Show more and the closable toggle
   for (const b of blocks) {

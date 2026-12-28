@@ -106,7 +106,7 @@ const planEntries = (): RegistryEntry[] => [
 
 const row = (id: string, repoName: string, plan: string, over: Partial<Row> = {}): Row =>
   ({ id, repo: repoName, where: "", plan, done: 1, total: 3, now: "", updatedAt: NOW - 4 * MIN, cwd: `/work/${repoName}`, ...over });
-/** A tab closed with steps left: every scene has one, so the block's place before the ended line shows. */
+/** A tab closed with steps left: every scene has one, so the ended line shows. */
 const ended = (id: string, repoName: string, plan: string): Row => row(id, repoName, plan, { ended: true, done: 2, total: 5, updatedAt: NOW - 3 * HOUR });
 
 type Seed = { scan: ScanFile; rows: Row[]; focusedId?: string; plans?: ParentPlan[]; state?: Record<string, unknown> };
@@ -123,10 +123,17 @@ const example = (): Seed => ({
   focusedId: "11111111-aaaa-4bbb-8ccc-000000000001",
 });
 
+/** Twelve repos, most with no session: what the section is folded away for. */
+const manyRepos = (): ScannedRepo[] => [exampleRepo(), quietRepo(), largeRepo(), ...["api-gateway", "blog", "design-tokens", "docs-site", "game-lab", "infra", "mail-worker", "mobile-app", "status-page"].map((name, r) =>
+  repo(`/work/${name}`, [wt(`/work/${name}`, "main", { main: true }), ...Array.from({ length: 2 + (r * 5) % 9 }, (_, i) =>
+    wt(`/work/${name}-${NAMES[(r + i) % NAMES.length]}`, `feat/${NAMES[(r + i) % NAMES.length]}`, { lastCommitAt: NOW - (i + 1) * DAY, size: size((9 + i * 14) * MB), ...(r % 3 === 0 && i === 0 ? { pr: { state: "merged" as const, number: 40 + r } } : i % 2 ? { unpushed: 1 } : {}) }))]))];
+
 const SEEDS: Record<string, Seed> = {
+  many: { ...example(), scan: scanOf(manyRepos()) },
+  "many-open": { ...example(), scan: scanOf(manyRepos()), state: { open: ["wts"] } },
   example: example(),
   // The same, with one row opened to its reason and facts and the closable rows shown
-  "example-open": { ...example(), state: { open: ["w:/work/acme-app-pricing-table", "wc:/work/acme-app"] } },
+  "example-open": { ...example(), state: { open: ["wts", "wb:/work/acme-app", "w:/work/acme-app-pricing-table", "wc:/work/acme-app"] } },
   sequence: {
     scan: scanOf([sequenceRepo()]),
     rows: [
@@ -134,6 +141,7 @@ const SEEDS: Record<string, Seed> = {
       ended("88888888-aaaa-4bbb-8ccc-000000000008", "acme-app", "Search wave 3 review"),
     ],
     focusedId: "44444444-aaaa-4bbb-8ccc-000000000004",
+    state: { open: ["wts", "wb:/work/acme-app"] },
   },
   plan: {
     scan: scanOf([planRepo()]),
@@ -152,6 +160,7 @@ const SEEDS: Record<string, Seed> = {
       row("33333333-aaaa-4bbb-8ccc-000000000003", "big-platform", "Queue metrics dashboard", { where: "queue-metrics-27", done: 3, total: 6, now: "Chart the retry counts" }),
       ended("aaaaaaaa-aaaa-4bbb-8ccc-00000000000a", "big-platform", "Retry counter fix"),
     ],
+    state: { open: ["wts", "wb:/work/big-platform"] },
   },
 };
 
@@ -188,13 +197,20 @@ const page = (seed: string, theme: string, withScan: boolean): string => {
 (() => {
   // In a function: the page script declares its own top-level names
   window.__posts = [];
+  const on = { worktrees: true, month: true };
   let kept = ${asScript(state)};
   const answers = ${asScript(answers)};
+  const model = () => (${asScript(model)});
   window.acquireVsCodeApi = () => ({ getState: () => kept, setState: (s) => { kept = s; }, postMessage: (m) => {
     window.__posts.push(m);
+    // The host's answer to the switch: the setting is written and a new model follows
+    if (m && m.type === "setSection") {
+      on[m.section] = m.on;
+      setTimeout(() => window.postMessage({ type: "model", model: { ...model(), monthOn: on.month, ...(on.worktrees ? {} : { worktrees: { on: false, total: 0, blocks: [] } }) } }, "*"), 0);
+    }
     if (m && m.type === "worktreeRows" && answers[m.repoPath]) setTimeout(() => window.postMessage({ type: "worktreeRows", repoPath: m.repoPath, rows: answers[m.repoPath] }, "*"), 0);
   } });
-  window.addEventListener("load", () => window.postMessage({ type: "model", model: ${asScript(model)} }, "*"));
+  window.addEventListener("load", () => window.postMessage({ type: "model", model: model() }, "*"));
 })();
 </script>`;
   let html = pageHtml(NONCE, "");

@@ -1,6 +1,6 @@
-// The Worktrees block on the page: rows as worktrees/view.ts builds them, sent as model.ts sends them (the first
-// ten that are not Closable, the rest counted and sent on request), drawn after a group's cards and before its
-// ended line. Also the plan card steps that take live slice facts.
+// The Worktrees section on the page and its switch: rows as worktrees/view.ts builds them, sent as model.ts sends
+// them (the first ten that are not Closable, the rest counted and sent on request), drawn after the session
+// groups, closed until clicked. Also the plan card steps that take live slice facts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
@@ -23,6 +23,9 @@ class El {
 }
 
 const walk = (e: any): El[] => [e, ...e.children.filter((c: any) => c && typeof c !== "string").flatMap(walk)];
+
+/** The page state with the section and the seeded repos opened, for the tests of what is inside them. */
+const opened = (more: string[] = []) => ({ open: ["wts", "wb:/work/acme-app", "wb:/other/acme-app", ...more] });
 
 type Page = El & { send: (data: unknown) => void; answer: () => void };
 
@@ -62,30 +65,41 @@ const wt = (slug: string, verdict = "needs-you", over: Record<string, unknown> =
 /** A block as the model sends it, from all of its rows. */
 const block = (all: { verdict: string }[], over: Record<string, unknown> = {}) => {
   const rest = all.filter((r) => r.verdict !== "closable");
-  return { repoPath: "/work/acme-app", count: `${all.length} worktrees`, rows: rest.slice(0, 10), more: Math.max(0, rest.length - 10), closable: all.length - rest.length, ...over };
+  return { repo: "acme-app", repoPath: "/work/acme-app", total: all.length, count: `${all.length} worktrees`, rows: rest.slice(0, 10), more: Math.max(0, rest.length - 10), closable: all.length - rest.length, ...over };
 };
 const withBlock = (all: any[], cards: unknown[] = [card("1")], over: Record<string, unknown> = {}, ended: unknown[] = []) =>
-  ({ summary, note: [], worktreeNote: "", worktreeScanAt: 1, groups: [{ repo: "acme-app", cards, ended, worktrees: [block(all, over)] }] });
+  ({ summary, note: [], worktreeNote: "", worktreeScanAt: 1, groups: [{ repo: "acme-app", cards, ended }], worktrees: { on: true, total: all.length, blocks: [block(all, over)] } });
 const byClass = (root: El, cls: string) => walk(root).filter((e) => e.className.split(" ").includes(cls));
 const rowSlugs = (root: El) => byClass(root, "wt").map((e) => e.children.find((c: any) => c && c.className === "t")!.attrs.title);
+const section = (root: El) => byClass(root, "sec").find((e) => e.textContent.startsWith("Worktrees"));
 const buttons = (row: El) => walk(row).filter((e) => e.tag === "button").map((e) => e.attrs.title);
 const host = (all: unknown[]) => (p: string) => (p === "/work/acme-app" ? all : undefined);
 
-test("the block sits after the group's session cards and before its ended line", () => {
+test("the section is one closed line after the session groups; opened, it is one closed line per repo", () => {
   const ended = [{ ...card("gone"), state: "held" }];
-  const root = render(withBlock([wt("acme-app-feature-a")], [card("1")], { count: "32 worktrees: 21 closable, 4 need you" }, ended));
+  const root = render(withBlock([wt("acme-app-feature-a"), wt("acme-app-feature-b", "closable")], [card("1")], { count: "2 worktrees: 1 closable, 1 needs you" }, ended));
+  const sec = () => section(root)!;
+  assert.equal(sec().textContent, "Worktrees2");
+  assert.equal(sec().attrs["aria-expanded"], "false");
+  assert.deepEqual(byClass(root, "wt-head"), []);
+  assert.deepEqual(byClass(root, "wt"), []);
+  sec().click();
   const head = byClass(root, "wt-head");
   assert.equal(head.length, 1);
-  assert.equal(head[0].textContent, "Worktrees32 worktrees: 21 closable, 4 need you");
+  assert.equal(head[0].textContent, "acme-app1 closable2");
+  assert.equal(head[0].attrs["aria-expanded"], "false");
+  assert.deepEqual(byClass(root, "wt"), []);
+  assert.deepEqual(byClass(root, "wt-path"), [], "one repo of this name: no path heading");
+  head[0].click();
+  assert.deepEqual(byClass(root, "wt-count").map((e) => e.textContent), ["2 worktrees: 1 closable, 1 needs you"]);
   const order = walk(root).map((e) => e.className.split(" ")[0]).filter((c) => c === "card" || c === "wt-head" || c === "endedline");
-  assert.deepEqual(order, ["card", "wt-head", "card", "endedline"], "session card, then the block's line and its row, then the ended line");
-  assert.deepEqual(byClass(root, "wt-path"), [], "one block in the group: no path heading");
+  assert.deepEqual(order, ["card", "endedline", "wt-head", "card"], "session card, its ended line, then the repo's line and its row");
 });
 
 test("closable rows are absent until N closable is opened, then asked of the host and drawn", () => {
   const all = [wt("acme-app-feature-a"), wt("acme-app-feature-b", "closable"), wt("acme-app-feature-c", "closable")];
   const posts: any[] = [];
-  const root = render(withBlock(all), {}, posts, host(all));
+  const root = render(withBlock(all), opened(), posts, host(all));
   assert.deepEqual(rowSlugs(root), ["acme-app-feature-a"]);
   const tog = byClass(root, "wt-tog");
   assert.deepEqual(tog.map((e) => e.textContent), ["2 closable"]);
@@ -100,7 +114,7 @@ test("closable rows are absent until N closable is opened, then asked of the hos
 test("a block opened from saved state asks once, and asks again only for a new scan", () => {
   const all = [wt("acme-app-feature-a"), wt("acme-app-feature-b", "closable")];
   const posts: any[] = [];
-  const root = render(withBlock(all), { open: ["wc:/work/acme-app"] }, posts, host(all));
+  const root = render(withBlock(all), opened(["wc:/work/acme-app"]), posts, host(all));
   root.answer();
   assert.deepEqual(rowSlugs(root), ["acme-app-feature-a", "acme-app-feature-b"]);
   const asked = () => posts.filter((m) => m.type === "worktreeRows").length;
@@ -116,7 +130,7 @@ test("a block opened from saved state asks once, and asks again only for a new s
 });
 
 test("an opened worktree row shows the reason, then the facts", () => {
-  const root = render(withBlock([wt("acme-app-feature-a"), wt("acme-app-feature-b")]));
+  const root = render(withBlock([wt("acme-app-feature-a"), wt("acme-app-feature-b")]), opened());
   assert.deepEqual(byClass(root, "wt-x"), []);
   byClass(root, "wt")[0].click();
   const detail = byClass(root, "wt-x");
@@ -126,7 +140,7 @@ test("an opened worktree row shows the reason, then the facts", () => {
 
 test("three worktrees of one repo in one folder: Open and Copy path post the clicked row's path, and no row offers a remove", () => {
   const posts: any[] = [];
-  const root = render(withBlock([wt("acme-app-feature-a"), wt("acme-app-feature-b"), wt("acme-app-feature-c")]), {}, posts);
+  const root = render(withBlock([wt("acme-app-feature-a"), wt("acme-app-feature-b"), wt("acme-app-feature-c")]), opened(), posts);
   const row = byClass(root, "wt")[1];
   assert.deepEqual(buttons(row), ["Open worktree", "Copy path"]);
   posts.length = 0;
@@ -136,13 +150,13 @@ test("three worktrees of one repo in one folder: Open and Copy path post the cli
 });
 
 test("a missing row has no Open button", () => {
-  const root = render(withBlock([wt("acme-app-feature-a", "missing", { canOpen: false })]));
+  const root = render(withBlock([wt("acme-app-feature-a", "missing", { canOpen: false })]), opened());
   assert.deepEqual(buttons(byClass(root, "wt")[0]), ["Copy path"]);
 });
 
 test("the eleventh row is behind Show N more, and comes from the host", () => {
   const all = Array.from({ length: 13 }, (_, i) => wt(`acme-app-feature-${String(i + 1).padStart(2, "0")}`));
-  const root = render(withBlock(all), {}, [], host(all));
+  const root = render(withBlock(all), opened(), [], host(all));
   assert.equal(rowSlugs(root).length, 10);
   assert.ok(!rowSlugs(root).includes("acme-app-feature-11"));
   assert.deepEqual(byClass(root, "wt-tog").map((e) => e.textContent), ["Show 3 more"]);
@@ -152,42 +166,78 @@ test("the eleventh row is behind Show N more, and comes from the host", () => {
   assert.deepEqual(byClass(root, "wt-tog").map((e) => e.textContent), ["Show fewer"]);
 });
 
-test("the worktrees block is absent under the Active filter", () => {
-  const root = render(withBlock([wt("acme-app-feature-a")]), { filter: "active" });
-  assert.deepEqual(byClass(root, "wt-head"), []);
-  assert.deepEqual(byClass(root, "wt"), []);
-  assert.equal(byClass(root, "card").length, 1, "the session card still shows");
+test("the section shows under every filter, as This month does", () => {
+  for (const filter of ["active", "held"]) assert.ok(section(render(withBlock([wt("acme-app-feature-a")]), { filter })), filter);
 });
 
-test("a group with only worktrees draws its block, no empty state and no 'no live session' chip", () => {
-  const model = withBlock([wt("acme-app-feature-a")], []);
-  const root = render(model);
-  assert.deepEqual(byClass(root, "empty"), []);
-  assert.equal(byClass(root, "wt-head").length, 1);
-  assert.deepEqual(byClass(root, "chip").map((e) => e.textContent), []);
-  assert.deepEqual(byClass(render(model, { filter: "active" }), "empty").map((e) => e.textContent), ["Nothing here right now."]);
+test("with worktrees and no session the page still says there is no session", () => {
+  const root = render({ ...withBlock([wt("acme-app-feature-a")]), groups: [] });
+  assert.equal(byClass(root, "empty").length, 1);
+  assert.ok(section(root));
 });
 
-test("a closed block shows its count line and no rows", () => {
-  const root = render(withBlock([wt("acme-app-feature-a"), wt("acme-app-feature-b", "closable")]), { closed: ["wb:/work/acme-app"] });
-  assert.equal(byClass(root, "wt-head")[0].attrs["aria-expanded"], "false");
-  assert.deepEqual(byClass(root, "wt"), []);
-  assert.deepEqual(byClass(root, "wt-tog"), []);
+test("each checkbox under Settings shows its state, posts the other one, and takes the whole section away at once", () => {
+  const month = { sessions: 3, head: "January 2026: 3 sessions", lines: [], repos: [] };
+  for (const [section, label, at] of [["worktrees", "Worktrees", 0], ["month", "This month", 1]] as const) {
+    const posts: any[] = [];
+    const root = render({ ...withBlock([wt("acme-app-feature-a")]), month, monthOn: true }, { open: ["settings"] }, posts);
+    const sw = () => byClass(root, "switch")[at];
+    const heads = () => byClass(root, "sec").map((e) => e.textContent).filter((t) => t !== "Settings");
+    assert.deepEqual(heads(), ["Worktrees1", "This month3"]);
+    assert.deepEqual([sw().attrs.role, sw().attrs["aria-checked"], sw().textContent], ["checkbox", "true", label]);
+    const title = sw().attrs.title;
+    sw().click();
+    assert.deepEqual(posts.filter((m) => m.type === "setSection"), [{ type: "setSection", section, on: false }]);
+    assert.equal(sw().attrs["aria-checked"], "false");
+    assert.equal(sw().attrs.title, title, "the same tooltip in both states, which is how a redraw gives the checkbox its focus back");
+    assert.equal(heads().some((t) => t.startsWith(label)), false, "no collapsed header is left behind");
+    assert.equal(heads().length, 1, "the other section stays");
+    sw().click();
+    assert.deepEqual(posts.filter((m) => m.type === "setSection").map((m) => m.on), [false, true]);
+  }
 });
 
-test("two repos of one name in a group are each headed by their path", () => {
-  const model = { summary, note: [], worktreeNote: "", worktreeScanAt: 1, groups: [{ repo: "acme-app", cards: [], ended: [], worktrees: [block([wt("a")]), block([wt("b")], { repoPath: "/other/acme-app" })] }] };
-  assert.deepEqual(byClass(render(model), "wt-path").map((e) => e.textContent), ["/work/acme-app", "/other/acme-app"]);
+test("Settings is the last thing on the page, closed until it is clicked, and then holds the two checkboxes", () => {
+  const root = render({ ...withBlock([wt("acme-app-feature-a")]), month: { sessions: 1, head: "", lines: [], repos: [] }, monthOn: true });
+  assert.equal(root.children[root.children.length - 1].className, "foot");
+  const settings = () => byClass(root, "sec").find((e) => e.textContent === "Settings")!;
+  assert.equal(settings().attrs["aria-expanded"], "false");
+  assert.deepEqual(byClass(root, "switch"), []);
+  settings().click();
+  assert.equal(settings().attrs["aria-expanded"], "true");
+  assert.deepEqual(byClass(root, "switch").map((e) => e.textContent), ["Worktrees", "This month"]);
 });
 
-test("the worktree note is one line under the filter, and absent when empty", () => {
+test("switched off by the host: no section, and the switch is still there to turn it on", () => {
+  const root = render({ ...withBlock([]), worktrees: { on: false, total: 0, blocks: [] } }, { open: ["settings"] });
+  assert.equal(section(root), undefined);
+  assert.equal(byClass(root, "switch")[0].attrs["aria-checked"], "false");
+});
+
+test("a repo that could not be read says so on its line, and why when opened", () => {
+  const root = render(withBlock([], [], { count: "could not read: git worktree list timed out" }), opened());
+  assert.equal(byClass(root, "wt-head")[0].textContent, "acme-appcould not read");
+  assert.deepEqual(byClass(root, "wt-count").map((e) => e.textContent), ["could not read: git worktree list timed out"]);
+});
+
+test("two repos of one name are each headed by their path", () => {
+  const model = { ...withBlock([]), worktrees: { on: true, total: 2, blocks: [block([wt("a")]), block([wt("b")], { repoPath: "/other/acme-app" })] } };
+  assert.deepEqual(byClass(render(model, opened()), "wt-path").map((e) => e.textContent), ["/work/acme-app", "/other/acme-app"]);
+});
+
+test("the worktree note is one line inside the opened section, and absent when empty", () => {
   const model = { ...withBlock([wt("acme-app-feature-a")]), worktreeNote: "Worktree scan is 30 hours old" };
-  assert.deepEqual(byClass(render(model), "wt-note").map((e) => e.textContent), ["Worktree scan is 30 hours old"]);
-  assert.deepEqual(byClass(render(withBlock([wt("acme-app-feature-a")])), "wt-note"), []);
+  assert.deepEqual(byClass(render(model), "wt-note"), []);
+  assert.deepEqual(byClass(render(model, opened()), "wt-note").map((e) => e.textContent), ["Worktree scan is 30 hours old"]);
+  assert.deepEqual(byClass(render(withBlock([wt("acme-app-feature-a")]), opened()), "wt-note"), []);
+  // A first scan: no repo to list yet, and the section is there to say so
+  const first = { ...withBlock([]), worktrees: { on: true, total: 0, blocks: [] }, worktreeNote: "Reading worktrees for the first time" };
+  assert.deepEqual(byClass(render(first, opened()), "wt-note").map((e) => e.textContent), ["Reading worktrees for the first time"]);
+  assert.equal(section(render({ ...first, worktreeNote: "" })), undefined, "nothing scanned and nothing to say: no section");
 });
 
 test("a row shows its short name; the tooltip and the screen reader label keep the whole slug", () => {
-  const root = render(withBlock([wt("acme-app-feature-a", "needs-you", { reason: "", facts: [] }), wt("other-thing", "needs-you", { reason: "", facts: [] })]));
+  const root = render(withBlock([wt("acme-app-feature-a", "needs-you", { reason: "", facts: [] }), wt("other-thing", "needs-you", { reason: "", facts: [] })]), opened());
   const rows = byClass(root, "wt");
   const labels = rows.map((e) => e.children.find((c: any) => c && c.className === "t")!);
   assert.deepEqual(labels.map((e) => e.textContent), ["feature-a", "other-thing"]);
@@ -196,7 +246,7 @@ test("a row shows its short name; the tooltip and the screen reader label keep t
 });
 
 test("a row with no reason and no facts does not expand", () => {
-  const root = render(withBlock([wt("acme-app-feature-a", "unread", { reason: "", facts: [] })]));
+  const root = render(withBlock([wt("acme-app-feature-a", "unread", { reason: "", facts: [] })]), opened());
   const row = byClass(root, "wt")[0];
   assert.equal(row.attrs["aria-expanded"], undefined);
   row.click();
@@ -210,7 +260,7 @@ const SEQ_ROWS = [wt("acme-app-pricing-s2"), wt("acme-app-nav-rework", "in-fligh
 const PRICING = seq("pricing", [["s1", "closable"], ["s2", "needs-you"], ["s3", "in-flight"]]);
 
 test("a sequence is one line between the count line and the rows: its name, then a verdict dot and the step for each step in order", () => {
-  const root = render(withBlock(SEQ_ROWS, [], { sequences: [PRICING] }));
+  const root = render(withBlock(SEQ_ROWS, [], { sequences: [PRICING] }), opened());
   const lines = byClass(root, "wt-seq");
   assert.equal(lines.length, 1);
   assert.equal(lines[0].textContent, "pricings1s2s3");
@@ -223,9 +273,9 @@ test("a sequence is one line between the count line and the rows: its name, then
 
 test("the rows under a sequence line are the rows the block draws without it", () => {
   const texts = (root: El) => byClass(root, "wt").map((e) => `${e.attrs["aria-label"]}|${e.textContent}`);
-  const plain = render(withBlock(SEQ_ROWS), { open: ["wc:/work/acme-app"] }, [], host(SEQ_ROWS));
+  const plain = render(withBlock(SEQ_ROWS), opened(["wc:/work/acme-app"]), [], host(SEQ_ROWS));
   plain.answer();
-  const withSeq = render(withBlock(SEQ_ROWS, [card("1")], { sequences: [PRICING] }), { open: ["wc:/work/acme-app"] }, [], host(SEQ_ROWS));
+  const withSeq = render(withBlock(SEQ_ROWS, [card("1")], { sequences: [PRICING] }), opened(["wc:/work/acme-app"]), [], host(SEQ_ROWS));
   withSeq.answer();
   assert.deepEqual(texts(withSeq), texts(plain));
   assert.deepEqual(byClass(withSeq, "wt-tog").map((e) => e.textContent), byClass(plain, "wt-tog").map((e) => e.textContent));
@@ -234,11 +284,11 @@ test("the rows under a sequence line are the rows the block draws without it", (
 
 test("five sequence lines at most, then how many more; a closed block draws none", () => {
   const many = (n: number) => Array.from({ length: n }, (_, i) => seq(`job${i + 1}`, [["s1", "closable"], ["s2", "in-flight"]]));
-  const lines = (n: number, state: unknown = {}) => byClass(render(withBlock(SEQ_ROWS, [], { sequences: many(n) }), state), "wt-seq").map((e) => e.textContent);
+  const lines = (n: number, state: unknown = opened()) => byClass(render(withBlock(SEQ_ROWS, [], { sequences: many(n) }), state), "wt-seq").map((e) => e.textContent);
   assert.deepEqual(lines(5), ["job1s1s2", "job2s1s2", "job3s1s2", "job4s1s2", "job5s1s2"]);
   assert.deepEqual(lines(6).slice(5), ["and 1 more sequence"]);
   assert.deepEqual(lines(8).slice(5), ["and 3 more sequences"]);
-  assert.deepEqual(lines(8, { closed: ["wb:/work/acme-app"] }), []);
+  assert.deepEqual(lines(8, { open: ["wts"] }), []);
 });
 
 // A plan card's step offers only what the host will honour for it.
@@ -281,7 +331,7 @@ test("a plan step that needs you draws the amber dot the Worktrees block gives t
 test("Remove worktree is drawn only on a row the scan offers a removal for, and posts closeWorktree with the row's path", () => {
   const all = [wt("acme-app-feature-a", "needs-you", { canRemove: false }), wt("acme-app-feature-b", "closable", { canRemove: true })];
   const posts: any[] = [];
-  const root = render(withBlock(all, [card("1")], { safe: 1 }), { open: ["wc:/work/acme-app"] }, posts, host(all));
+  const root = render(withBlock(all, [card("1")], { safe: 1 }), opened(["wc:/work/acme-app"]), posts, host(all));
   root.answer();
   const [a, b] = byClass(root, "wt");
   assert.deepEqual(buttons(a), ["Open worktree", "Copy path"]);
@@ -293,9 +343,9 @@ test("Remove worktree is drawn only on a row the scan offers a removal for, and 
 test("Remove {n} safe sits beside the closable toggle only when the block has safe worktrees, says the list is shown first, and posts the repo path", () => {
   const all = [wt("acme-app-feature-b", "closable", { canRemove: true }), wt("acme-app-feature-c", "closable", { canRemove: true })];
   const posts: any[] = [];
-  const none = render(withBlock(all, [card("1")], { safe: 0 }), {}, [], host(all));
+  const none = render(withBlock(all, [card("1")], { safe: 0 }), opened(), [], host(all));
   assert.deepEqual(byClass(none, "wt-safe"), []);
-  const root = render(withBlock(all, [card("1")], { safe: 2 }), {}, posts, host(all));
+  const root = render(withBlock(all, [card("1")], { safe: 2 }), opened(), posts, host(all));
   const chip = byClass(root, "wt-safe");
   assert.equal(chip.length, 1);
   assert.equal(chip[0].textContent, "Remove 2 safe");
@@ -303,7 +353,7 @@ test("Remove {n} safe sits beside the closable toggle only when the block has sa
   assert.equal(byClass(root, "wt-tog")[0].children.includes(chip[0]), true, "inside the toggle line, beside its count");
   chip[0].click();
   assert.deepEqual(posts.filter((m) => m.type === "closeAllSafe"), [{ type: "closeAllSafe", repoPath: "/work/acme-app" }]);
-  const one = render(withBlock(all, [card("1")], { safe: 1 }), {}, [], host(all));
+  const one = render(withBlock(all, [card("1")], { safe: 1 }), opened(), [], host(all));
   assert.equal(byClass(one, "wt-safe")[0].textContent, "Remove 1 safe");
   assert.equal(byClass(one, "wt-safe")[0].attrs.title, "Remove the worktree whose pull request merged and that is clean and pushed. The list is shown first.");
 });
