@@ -131,7 +131,7 @@ const folders = () => (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri
 
 const expandHome = (p: string) => (p.startsWith("~/") || p === "~" ? join(homedir(), p.slice(1)) : p);
 
-/** A switch at the foot of the panel. With worktrees off, none is read or shown. */
+/** A checkbox under Settings in the panel. With worktrees off, none is read or shown. */
 const sectionOn = (section: Section) => vscode.workspace.getConfiguration("questlog").get<boolean>(`${section}.enabled`, true);
 const worktreesOn = () => sectionOn("worktrees");
 
@@ -530,7 +530,7 @@ export function activate(context: vscode.ExtensionContext) {
     })().finally(() => (running = undefined));
   };
 
-  /** A panel switch. Written to the user's settings, so every window follows; a workspace that sets its own value keeps the say there. */
+  /** A panel checkbox. Written to the user's settings, so every window follows; a workspace that sets its own value keeps the say there. */
   const setSection = async (section: Section, on: boolean) => {
     const cfg = vscode.workspace.getConfiguration("questlog");
     const own = cfg.inspect<boolean>(`${section}.enabled`)?.workspaceValue !== undefined;

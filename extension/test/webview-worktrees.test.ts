@@ -176,20 +176,20 @@ test("with worktrees and no session the page still says there is no session", ()
   assert.ok(section(root));
 });
 
-test("each switch at the foot shows its state, posts the other one, and takes the whole section away at once", () => {
+test("each checkbox under Settings shows its state, posts the other one, and takes the whole section away at once", () => {
   const month = { sessions: 3, head: "January 2026: 3 sessions", lines: [], repos: [] };
   for (const [section, label, at] of [["worktrees", "Worktrees", 0], ["month", "This month", 1]] as const) {
     const posts: any[] = [];
-    const root = render({ ...withBlock([wt("acme-app-feature-a")]), month, monthOn: true }, {}, posts);
+    const root = render({ ...withBlock([wt("acme-app-feature-a")]), month, monthOn: true }, { open: ["settings"] }, posts);
     const sw = () => byClass(root, "switch")[at];
-    const heads = () => byClass(root, "sec").map((e) => e.textContent);
+    const heads = () => byClass(root, "sec").map((e) => e.textContent).filter((t) => t !== "Settings");
     assert.deepEqual(heads(), ["Worktrees1", "This month3"]);
-    assert.deepEqual([sw().attrs.role, sw().attrs["aria-checked"], sw().textContent], ["switch", "true", label]);
+    assert.deepEqual([sw().attrs.role, sw().attrs["aria-checked"], sw().textContent], ["checkbox", "true", label]);
     const title = sw().attrs.title;
     sw().click();
     assert.deepEqual(posts.filter((m) => m.type === "setSection"), [{ type: "setSection", section, on: false }]);
     assert.equal(sw().attrs["aria-checked"], "false");
-    assert.equal(sw().attrs.title, title, "the same tooltip in both states, which is how a redraw gives the switch its focus back");
+    assert.equal(sw().attrs.title, title, "the same tooltip in both states, which is how a redraw gives the checkbox its focus back");
     assert.equal(heads().some((t) => t.startsWith(label)), false, "no collapsed header is left behind");
     assert.equal(heads().length, 1, "the other section stays");
     sw().click();
@@ -197,13 +197,19 @@ test("each switch at the foot shows its state, posts the other one, and takes th
   }
 });
 
-test("the switches are the last thing on the page, below every section", () => {
+test("Settings is the last thing on the page, closed until it is clicked, and then holds the two checkboxes", () => {
   const root = render({ ...withBlock([wt("acme-app-feature-a")]), month: { sessions: 1, head: "", lines: [], repos: [] }, monthOn: true });
   assert.equal(root.children[root.children.length - 1].className, "foot");
+  const settings = () => byClass(root, "sec").find((e) => e.textContent === "Settings")!;
+  assert.equal(settings().attrs["aria-expanded"], "false");
+  assert.deepEqual(byClass(root, "switch"), []);
+  settings().click();
+  assert.equal(settings().attrs["aria-expanded"], "true");
+  assert.deepEqual(byClass(root, "switch").map((e) => e.textContent), ["Worktrees", "This month"]);
 });
 
 test("switched off by the host: no section, and the switch is still there to turn it on", () => {
-  const root = render({ ...withBlock([]), worktrees: { on: false, total: 0, blocks: [] } });
+  const root = render({ ...withBlock([]), worktrees: { on: false, total: 0, blocks: [] } }, { open: ["settings"] });
   assert.equal(section(root), undefined);
   assert.equal(byClass(root, "switch")[0].attrs["aria-checked"], "false");
 });

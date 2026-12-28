@@ -53,7 +53,7 @@ export const WT_ROWS_SHOWN = 10;
  * worktrees, 0 when the repo could not be read.
  */
 export type BlockModel = Omit<WorktreeBlock, "rows"> & { repo: string; rows: WorktreeRow[]; total: number; more: number; closable: number };
-/** The Worktrees section: its switch at the foot of the page (`on`), and one block per scanned repo. */
+/** The Worktrees section: its checkbox under Settings (`on`), and one block per scanned repo. */
 export type WorktreesModel = { on: boolean; total: number; blocks: BlockModel[] };
 
 const sentBlock = (b: WorktreeBlock): BlockModel => {
@@ -257,7 +257,7 @@ export const buildModel = ({ rows, plans, note, now, focusedId, dismissed, openT
   };
 };
 
-/** The sections with a switch at the foot of the page; each is the setting questlog.<section>.enabled. */
+/** The sections with a checkbox under Settings on the page; each is the setting questlog.<section>.enabled. */
 export type Section = "worktrees" | "month";
 
 /** The webview messages the host honours; anything else is dropped. */
