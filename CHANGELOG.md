@@ -6,7 +6,7 @@ All notable changes to the Questlog mod and VS Code extension (called Session Co
 
 ### Changed
 - Worktrees have their own section below the sessions, closed until you click it, with one line per repo. They used to sit open under every repo.
-- A Worktrees switch at the top of the panel turns the section and its scanning off, in every window.
+- Two switches at the foot of the panel, Worktrees and This month, show or hide each section in every window. Worktrees off also stops the scanning.
 
 ## 1.3.0 - 2026-12-28
 

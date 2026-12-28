@@ -80,10 +80,15 @@ test("with worktrees switched off the model says so and carries no block or note
   assert.equal(m.groups[0].cards.length, 1);
 });
 
-test("parseMessage takes setWorktrees with true or false only", () => {
-  assert.deepEqual(parseMessage({ type: "setWorktrees", on: true }), { type: "setWorktrees", on: true });
-  assert.deepEqual(parseMessage({ type: "setWorktrees", on: false }), { type: "setWorktrees", on: false });
-  for (const on of [undefined, "false", 0, null]) assert.equal(parseMessage({ type: "setWorktrees", on }), undefined, String(on));
+test("the model says whether This month is on, on unless the setting says off", () => {
+  assert.equal(buildModel(input([])).monthOn, true);
+  assert.equal(buildModel({ ...input([]), monthOn: false }).monthOn, false);
+});
+
+test("parseMessage takes setSection for the two sections with true or false only, so the page cannot name another setting", () => {
+  for (const section of ["worktrees", "month"]) for (const on of [true, false]) assert.deepEqual(parseMessage({ type: "setSection", section, on }), { type: "setSection", section, on });
+  for (const on of [undefined, "false", 0, null]) assert.equal(parseMessage({ type: "setSection", section: "month", on }), undefined, String(on));
+  for (const section of [undefined, "", "resumeCommand", "worktrees.removeCommand", 1]) assert.equal(parseMessage({ type: "setSection", section, on: true }), undefined, String(section));
 });
 
 test("buildModel takes a row's plan and wave from the plans it already holds", () => {

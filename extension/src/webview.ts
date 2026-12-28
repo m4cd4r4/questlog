@@ -15,7 +15,7 @@ const CSS = `
 }
 body.vscode-light { --accent: #b9603f; --accent-ink: #8a3f22; }
 * { box-sizing: border-box; }
-body { margin: 0; padding: 0 0 12px; color: var(--ink); font: 13px/1.4 var(--vscode-font-family); background: transparent; }
+body { margin: 0; padding: 0 0 48px; color: var(--ink); font: 13px/1.4 var(--vscode-font-family); background: transparent; }
 button { font: inherit; color: inherit; }
 button:focus-visible, .card:focus-visible, .grp:focus-visible, .sec:focus-visible, .step:focus-visible, .endedline:focus-visible, .wt-head:focus-visible, .wt-tog:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 svg { display: block; }
@@ -39,14 +39,13 @@ svg { display: block; }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; background: var(--surf); border-radius: 9px; padding: 3px; margin: 2px 12px 6px; }
 .seg button { border: 0; background: none; color: var(--mute); padding: 5px 0; border-radius: 7px; cursor: pointer; }
 .seg button[aria-pressed="true"] { background: var(--vscode-sideBar-background); color: var(--ink); box-shadow: 0 0 0 1px var(--line) inset; }
-.top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 2px 12px 6px; }
-.top .seg { flex: 1 1 190px; margin: 0; }
-.wt-switch { display: inline-flex; align-items: center; gap: 7px; border: 0; background: none; padding: 4px 0; margin-left: auto; color: var(--mute); font-size: 12px; cursor: pointer; }
-.wt-switch:hover { color: var(--ink); }
-.wt-knob { width: 26px; height: 14px; border-radius: 999px; background: var(--surf2); box-shadow: 0 0 0 1px var(--line) inset; position: relative; flex: none; }
-.wt-knob::after { content: ""; position: absolute; top: 3px; left: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--mute); transition: left .15s; }
-.wt-switch[aria-checked="true"] .wt-knob { background: var(--accent); box-shadow: none; }
-.wt-switch[aria-checked="true"] .wt-knob::after { left: 15px; background: #fff; }
+.foot { position: fixed; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: 0 20px; padding: 5px 12px; background: var(--vscode-sideBar-background); border-top: 1px solid var(--line); }
+.switch { display: inline-flex; align-items: center; gap: 7px; border: 0; background: none; padding: 4px 0; color: var(--mute); font-size: 12px; cursor: pointer; }
+.switch:hover { color: var(--ink); }
+.knob { width: 26px; height: 14px; border-radius: 999px; background: var(--surf2); box-shadow: 0 0 0 1px var(--line) inset; position: relative; flex: none; }
+.knob::after { content: ""; position: absolute; top: 3px; left: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--mute); transition: left .15s; }
+.switch[aria-checked="true"] .knob { background: var(--accent); box-shadow: none; }
+.switch[aria-checked="true"] .knob::after { left: 15px; background: #fff; }
 .card { position: relative; display: grid; grid-template-columns: 10px 1fr auto; gap: 3px 10px; align-items: center; padding: 8px 12px; margin: 1px 8px; border-radius: 9px; cursor: pointer; }
 .card:hover { background: var(--hover); }
 .card.sel { background: var(--sel); }
@@ -268,11 +267,17 @@ function wtBlock(b, many) {
   }
   return out;
 }
-// The switch at the top: the host writes the questlog.worktrees.enabled setting, so it holds in every window. Drawn at
-// once here; the model that follows the write settles it. One tooltip for both states: draw() finds the focused control by it.
-function wtSwitch(w) {
-  return h("button", { class: "wt-switch", role: "switch", "aria-checked": String(w.on), title: "Show and scan git worktrees",
-    on: { click: () => { post({ type: "setWorktrees", on: !w.on }); st.model.worktrees = { on: !w.on, total: 0, blocks: [] }; st.model.worktreeNote = ""; draw(); } } }, "Worktrees", h("span", { class: "wt-knob" }));
+// A switch at the foot of the page, one per section: the host writes the questlog.<section>.enabled setting, so it holds
+// in every window. Drawn at once here; the model that follows the write settles it. One tooltip for both states: draw()
+// finds the focused control by it.
+function sectionSwitch(section, label, title, on, flipped) {
+  return h("button", { class: "switch", role: "switch", "aria-checked": String(on), title,
+    on: { click: () => { post({ type: "setSection", section, on: !on }); flipped(!on); draw(); } } }, label, h("span", { class: "knob" }));
+}
+function foot(m) {
+  return h("div", { class: "foot" },
+    m.worktrees ? sectionSwitch("worktrees", "Worktrees", "Show and scan git worktrees", m.worktrees.on, (on) => { m.worktrees = { on, total: 0, blocks: [] }; m.worktreeNote = ""; }) : null,
+    m.month ? sectionSwitch("month", "This month", "Show this month's sessions", m.monthOn, (on) => { m.monthOn = on; }) : null);
 }
 // Every scanned repo behind one line, closed until it is clicked, under every filter as This month is
 function wtSection(w, note) {
@@ -381,8 +386,8 @@ function render() {
     h("div", { class: "s-top" }, h("span", {}, h("b", {}, s.sessions), s.sessions === 1 ? " session" : " sessions"), s.here ? h("span", { class: "pill blue" }, s.here + " here") : null),
     h("div", { class: "stack" }, seg(s.here, "var(--blue)"), seg(s.running, "var(--green)"), seg(s.waiting, "var(--red)"), seg(s.held, "var(--amber)"), h("i", { style: "flex:1;background:var(--surf2)" })),
     h("div", { class: "legend" }, leg(s.here, "b", "here"), leg(s.running, "g", "running"), leg(s.waiting, "r", "needs you"), leg(s.held, "a", "unfinished"), leg(s.idle, "", "idle"))));
-  root.append(h("div", { class: "top" }, h("div", { class: "seg", role: "group", "aria-label": "Filter" },
-    ["all", "active", "held"].map((k) => h("button", { "aria-pressed": String(f === k), on: { click: () => { st.filter = k; persist(); draw(); } } }, k === "held" ? "Unfinished" : k[0].toUpperCase() + k.slice(1)))), m.worktrees ? wtSwitch(m.worktrees) : null));
+  root.append(h("div", { class: "seg", role: "group", "aria-label": "Filter" },
+    ["all", "active", "held"].map((k) => h("button", { "aria-pressed": String(f === k), on: { click: () => { st.filter = k; persist(); draw(); } } }, k === "held" ? "Unfinished" : k[0].toUpperCase() + k.slice(1)))));
   if (m.note.length > 0) {
     const open = !st.closed.has("note");
     root.append(h("div", { class: "sec", tabindex: 0, role: "button", "aria-expanded": String(open), on: { click: () => toggle(st.closed, "note") } },
@@ -410,7 +415,7 @@ function render() {
   if (m.worktrees) root.append(...wtSection(m.worktrees, m.worktreeNote));
   // The same lines /questlog-stats prints (mod/hooks/stats.ts), after the live sessions
   const mo = m.month;
-  if (mo) {
+  if (mo && m.monthOn) {
     const open = !st.closed.has("month");
     root.append(h("div", { class: "divider" }));
     root.append(h("div", { class: "sec", tabindex: 0, role: "button", "aria-expanded": String(open), on: { click: () => toggle(st.closed, "month") } },
@@ -424,6 +429,7 @@ function render() {
       if (more) root.append(h("div", { class: "mline more tog", tabindex: 0, role: "button", on: { click: () => toggle(st.open, "m:more") } }, all ? "Show the top 5 repos" : (mo.repos.length - 5) + " more " + (mo.repos.length - 5 === 1 ? "repo" : "repos")));
     }
   }
+  root.append(foot(m));
 }
 window.addEventListener("message", (e) => {
   if (e.data && e.data.type === "model") {

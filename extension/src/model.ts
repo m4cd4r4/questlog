@@ -53,7 +53,7 @@ export const WT_ROWS_SHOWN = 10;
  * worktrees, 0 when the repo could not be read.
  */
 export type BlockModel = Omit<WorktreeBlock, "rows"> & { repo: string; rows: WorktreeRow[]; total: number; more: number; closable: number };
-/** The Worktrees section: the switch at the top of the page (`on`), and one block per scanned repo. */
+/** The Worktrees section: its switch at the foot of the page (`on`), and one block per scanned repo. */
 export type WorktreesModel = { on: boolean; total: number; blocks: BlockModel[] };
 
 const sentBlock = (b: WorktreeBlock): BlockModel => {
@@ -97,7 +97,7 @@ export const MONTH_PLANS_SHOWN = 30;
  * `worktreeNote`: one line about the worktree scan (first scan running, or a scan over a day old), else empty.
  * `worktreeScanAt`: when the scan shown was written, 0 for none; the page asks again for rows it holds when it moves.
  */
-export type ViewModel = { summary: Summary; groups: GroupModel[]; worktrees: WorktreesModel; note: string[]; month: MonthModel; worktreeNote: string; worktreeScanAt: number };
+export type ViewModel = { summary: Summary; groups: GroupModel[]; worktrees: WorktreesModel; note: string[]; month: MonthModel; monthOn: boolean; worktreeNote: string; worktreeScanAt: number };
 
 const SLICE_STEP: Record<SliceState, CardStep["status"]> = { done: "done", working: "now", blocked: "blocked", due: "todo", held: "todo", ready: "todo" };
 
@@ -122,6 +122,8 @@ export type ModelInput = {
   scanning?: boolean;
   /** The questlog.worktrees.enabled setting; off sends no block and no note. On when left out. */
   worktreesOn?: boolean;
+  /** The questlog.month.enabled setting; off, the page draws no This month. On when left out. */
+  monthOn?: boolean;
 };
 
 const sessionCard = (r: Row, now: number, focusedId?: string, openTags: ReadonlySet<string> = new Set(), folders: readonly string[] = [], live?: ReadonlyMap<string, LiveState>): Card => {
@@ -223,7 +225,7 @@ export const monthPlanSteps = (rows: readonly Row[], ledger: readonly StatEntry[
   return (lines[0]?.steps ?? []).map(stepOf);
 };
 
-export const buildModel = ({ rows, plans, note, now, focusedId, dismissed, openTags, folders, live, ledger = [], scan, scanning, worktreesOn = true }: ModelInput): ViewModel => {
+export const buildModel = ({ rows, plans, note, now, focusedId, dismissed, openTags, folders, live, ledger = [], scan, scanning, worktreesOn = true, monthOn = true }: ModelInput): ViewModel => {
   const visible = visibleRows(rows, now, dismissed);
   const sessionGroups = groupByRepo(visible);
   const endedGroups = groupByRepo(endedRows(rows, now, dismissed));
@@ -249,10 +251,14 @@ export const buildModel = ({ rows, plans, note, now, focusedId, dismissed, openT
     worktrees: worktreesModel(scan, plans, now, worktreesOn),
     note: [...note],
     month: monthModel(rows, ledger, now),
+    monthOn,
     worktreeNote: worktreesOn ? worktreeNote(scan, scanning === true, now) : "",
     worktreeScanAt: scan?.scannedAt ?? 0,
   };
 };
+
+/** The sections with a switch at the foot of the page; each is the setting questlog.<section>.enabled. */
+export type Section = "worktrees" | "month";
 
 /** The webview messages the host honours; anything else is dropped. */
 export type WebMessage =
@@ -271,7 +277,7 @@ export type WebMessage =
   | { type: "closeWorktree"; path: string }
   | { type: "closeAllSafe"; repoPath: string }
   | { type: "worktreeRows"; repoPath: string }
-  | { type: "setWorktrees"; on: boolean }
+  | { type: "setSection"; section: Section; on: boolean }
   | { type: "openNote" }
   | { type: "openLink"; url: string }
   | { type: "monthSteps"; id: string };
@@ -324,9 +330,10 @@ export const parseMessage = (v: unknown): WebMessage | undefined => {
       const repoPath = (v as { repoPath?: unknown }).repoPath;
       return typeof repoPath === "string" && repoPath.length > 0 && repoPath.length <= 1024 ? { type: "worktreeRows", repoPath } : undefined;
     }
-    case "setWorktrees": {
-      const on = (v as { on?: unknown }).on;
-      return typeof on === "boolean" ? { type: "setWorktrees", on } : undefined;
+    case "setSection": {
+      // Only the two sections, so the page cannot name another setting
+      const { section, on } = v as { section?: unknown; on?: unknown };
+      return (section === "worktrees" || section === "month") && typeof on === "boolean" ? { type: "setSection", section, on } : undefined;
     }
     default:
       return undefined;

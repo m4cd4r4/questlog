@@ -197,13 +197,17 @@ const page = (seed: string, theme: string, withScan: boolean): string => {
 (() => {
   // In a function: the page script declares its own top-level names
   window.__posts = [];
+  const on = { worktrees: true, month: true };
   let kept = ${asScript(state)};
   const answers = ${asScript(answers)};
   const model = () => (${asScript(model)});
   window.acquireVsCodeApi = () => ({ getState: () => kept, setState: (s) => { kept = s; }, postMessage: (m) => {
     window.__posts.push(m);
     // The host's answer to the switch: the setting is written and a new model follows
-    if (m && m.type === "setWorktrees") setTimeout(() => window.postMessage({ type: "model", model: m.on ? model() : { ...model(), worktrees: { on: false, total: 0, blocks: [] } } }, "*"), 0);
+    if (m && m.type === "setSection") {
+      on[m.section] = m.on;
+      setTimeout(() => window.postMessage({ type: "model", model: { ...model(), monthOn: on.month, ...(on.worktrees ? {} : { worktrees: { on: false, total: 0, blocks: [] } }) } }, "*"), 0);
+    }
     if (m && m.type === "worktreeRows" && answers[m.repoPath]) setTimeout(() => window.postMessage({ type: "worktreeRows", repoPath: m.repoPath, rows: answers[m.repoPath] }, "*"), 0);
   } });
   window.addEventListener("load", () => window.postMessage({ type: "model", model: model() }, "*"));
