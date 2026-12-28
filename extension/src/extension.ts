@@ -131,6 +131,9 @@ const folders = () => (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri
 
 const expandHome = (p: string) => (p.startsWith("~/") || p === "~" ? join(homedir(), p.slice(1)) : p);
 
+/** The switch at the top of the panel: no worktree is read or shown when it is off. */
+const worktreesOn = () => vscode.workspace.getConfiguration("questlog").get<boolean>("worktrees.enabled", true);
+
 /** The worktree registry: the setting, else workspaces/registry.json beside the session rows. */
 const registryPath = () => {
   const set = vscode.workspace.getConfiguration("questlog").get<string>("registryPath")?.trim();
@@ -242,7 +245,7 @@ class QuestlogView implements vscode.WebviewViewProvider {
   onVisible: (() => void) | undefined;
 
   fire() {
-    const model = buildModel({ rows: this.rows, plans: this.plans, note: this.note, now: Date.now(), focusedId: this.focusedId, dismissed: this.dismissed, openTags: this.openTags, folders: this.folders, live: this.live, ledger: this.ledger, scan: this.scan, scanning: this.scanning });
+    const model = buildModel({ rows: this.rows, plans: this.plans, note: this.note, now: Date.now(), focusedId: this.focusedId, dismissed: this.dismissed, openTags: this.openTags, folders: this.folders, live: this.live, ledger: this.ledger, scan: this.scan, scanning: this.scanning, worktreesOn: worktreesOn() });
     void this.view?.webview.postMessage({ type: "model", model });
   }
 }
@@ -326,6 +329,9 @@ export function activate(context: vscode.ExtensionContext) {
         if (rows) void tree.view?.webview.postMessage({ type: "worktreeRows", repoPath: m.repoPath, rows });
         break;
       }
+      case "setWorktrees":
+        void setWorktrees(m.on);
+        break;
       case "closeWorktree":
         // The guard, the question, the fresh re-check and the removal are all in worktrees/close.ts; a path the last scan does not offer a removal for stops there
         void remover.one({ scan: tree.scan, path: m.path, command: removeCommand() }).then((r) => afterRemove(r, r.outcome === "busy" ? BUSY_TEXT : resultText(r), r.outcome === "removed" || r.outcome === "busy"));
@@ -399,7 +405,6 @@ export function activate(context: vscode.ExtensionContext) {
   void writeWhole(cliPathFileIn(questlogDir()), cliPathText(context.extensionPath)).catch((e: unknown) => {
     log.appendLine(`${new Date().toISOString()} could not write the worktree CLI path: ${e instanceof Error ? e.message : String(e)}`);
   });
-  const worktreesOn = () => vscode.workspace.getConfiguration("questlog").get<boolean>("worktrees.enabled", true);
   // Removing a worktree: every decision is in worktrees/close.ts, where it is tested. Here it only gets VS Code's
   // confirmation, the real git, file system and server lister, and what this window knows about folders in use.
   const removeCommand = () => removeCommandOf(vscode.workspace.getConfiguration("questlog").get<unknown>("worktrees.removeCommand"));
@@ -522,6 +527,21 @@ export function activate(context: vscode.ExtensionContext) {
         }
       } while (again);
     })().finally(() => (running = undefined));
+  };
+
+  /** The panel's switch. Written to the user's settings, so every window follows; a workspace that sets its own value keeps the say there. */
+  const setWorktrees = async (on: boolean) => {
+    const cfg = vscode.workspace.getConfiguration("questlog");
+    const own = cfg.inspect<boolean>("worktrees.enabled")?.workspaceValue !== undefined;
+    try {
+      await cfg.update("worktrees.enabled", on, own ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
+      // The settings change redraws every window's panel; turned on, this one also reads worktrees now if a scan is due
+      if (on) void maybeScan(false);
+    } catch (e) {
+      void vscode.window.showWarningMessage(`Questlog could not change the worktrees setting: ${e instanceof Error ? e.message : String(e)}`);
+      // The page has already moved its switch: put it back
+      tree.fire();
+    }
   };
 
   let lastScanOutcome = "";

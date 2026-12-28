@@ -39,6 +39,14 @@ svg { display: block; }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; background: var(--surf); border-radius: 9px; padding: 3px; margin: 2px 12px 6px; }
 .seg button { border: 0; background: none; color: var(--mute); padding: 5px 0; border-radius: 7px; cursor: pointer; }
 .seg button[aria-pressed="true"] { background: var(--vscode-sideBar-background); color: var(--ink); box-shadow: 0 0 0 1px var(--line) inset; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 2px 12px 6px; }
+.top .seg { flex: 1 1 190px; margin: 0; }
+.wt-switch { display: inline-flex; align-items: center; gap: 7px; border: 0; background: none; padding: 4px 0; margin-left: auto; color: var(--mute); font-size: 12px; cursor: pointer; }
+.wt-switch:hover { color: var(--ink); }
+.wt-knob { width: 26px; height: 14px; border-radius: 999px; background: var(--surf2); box-shadow: 0 0 0 1px var(--line) inset; position: relative; flex: none; }
+.wt-knob::after { content: ""; position: absolute; top: 3px; left: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--mute); transition: left .15s; }
+.wt-switch[aria-checked="true"] .wt-knob { background: var(--accent); box-shadow: none; }
+.wt-switch[aria-checked="true"] .wt-knob::after { left: 15px; background: #fff; }
 .card { position: relative; display: grid; grid-template-columns: 10px 1fr auto; gap: 3px 10px; align-items: center; padding: 8px 12px; margin: 1px 8px; border-radius: 9px; cursor: pointer; }
 .card:hover { background: var(--hover); }
 .card.sel { background: var(--sel); }
@@ -100,12 +108,12 @@ svg { display: block; }
 .chip.link { border: 0; cursor: pointer; color: var(--accent); flex: none; }
 .divider { height: 1px; background: var(--line); margin: 8px 0 2px; }
 .empty { padding: 14px 22px; color: var(--mute); }
-.wt-note { padding: 0 14px 6px; color: var(--mute); font-size: 12px; }
+.wt-note { padding: 0 14px 4px 22px; color: var(--mute); font-size: 12px; }
 .wt-path { padding: 6px 12px 0 30px; color: var(--faint); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wt-head { display: flex; align-items: baseline; gap: 6px; margin: 2px 8px 0; padding: 5px 4px 4px 14px; border-radius: 7px; color: var(--mute); font-size: 12px; cursor: pointer; user-select: none; }
-.wt-head .chev { align-self: flex-start; margin-top: 1px; }
-.wt-head b { font-weight: 600; color: var(--ink); flex: none; }
-.wt-c { min-width: 0; overflow-wrap: anywhere; }
+.wt-head { display: flex; align-items: center; gap: 6px; margin: 1px 8px 0; padding: 4px 4px 4px 14px; border-radius: 7px; color: var(--mute); font-size: 12px; cursor: pointer; user-select: none; }
+.wt-head .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.wt-c { flex: none; }
+.wt-count { padding: 2px 14px 4px 44px; color: var(--mute); font-size: 12px; overflow-wrap: anywhere; }
 .wt-head:hover, .wt-tog:hover { background: var(--hover); }
 .wt-seq { margin: 0 8px 0 22px; padding: 2px 12px; color: var(--mute); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wt-seq-n { color: var(--ink); }
@@ -185,7 +193,7 @@ function pruneState(m) {
   const live = new Set();
   for (const g of m.groups) { live.add("e:" + g.repo); for (const c of [...g.cards, ...(g.ended || [])]) { live.add("c:" + c.id); for (const k of stepKeys(c)) live.add(k); } }
   // Worktree rows are keyed by path ("w:"), their blocks by the main checkout ("wb:" block, "wm:" show more, "wc:" closable)
-  for (const g of m.groups) for (const b of g.worktrees || []) {
+  for (const b of m.worktrees ? m.worktrees.blocks : []) {
     for (const p of ["wb:", "wm:", "wc:"]) live.add(p + b.repoPath);
     for (const r of [...b.rows, ...(wrows[b.repoPath] || [])]) live.add("w:" + r.path);
   }
@@ -236,13 +244,15 @@ function wtSeq(s) {
     h("span", { class: "wt-seq-n" }, s.name),
     s.steps.map((x) => h("span", { class: "wt-seq-s" }, h("span", { class: "dot " + (WDOT[x.verdict] || "") }), x.step)));
 }
-// One scanned repo's worktrees, after its group's cards and before its ended line. The path heads the block only when the group holds two repos of one name.
+// One scanned repo of the Worktrees section, one line until it is clicked. The path heads it only when two repos share a name.
 function wtBlock(b, many) {
-  const open = !st.closed.has("wb:" + b.repoPath);
+  const open = st.open.has("wb:" + b.repoPath);
   const out = [many ? h("div", { class: "wt-path", title: b.repoPath }, b.repoPath) : null,
-    h("div", { class: "wt-head", tabindex: 0, role: "button", "aria-expanded": String(open), on: { click: () => toggle(st.closed, "wb:" + b.repoPath) } },
-      h("span", { class: "chev" }, icon("chev")), h("b", {}, "Worktrees"), h("span", { class: "wt-c" }, b.count))];
+    h("div", { class: "wt-head", tabindex: 0, role: "button", "aria-expanded": String(open), title: b.repoPath, on: { click: () => toggle(st.open, "wb:" + b.repoPath) } },
+      h("span", { class: "chev" }, icon("chev")), h("span", { class: "grow" }, b.repo),
+      b.total === 0 ? h("span", { class: "wt-c" }, "could not read") : b.closable > 0 ? h("span", { class: "wt-c" }, b.closable + " closable") : null, b.total > 0 ? h("span", { class: "pill" }, b.total) : null)];
   if (!open) return out;
+  out.push(h("div", { class: "wt-count" }, b.count));
   const seqs = b.sequences || [];
   for (const s of seqs.slice(0, MAX_WT_SEQ)) out.push(wtSeq(s));
   if (seqs.length > MAX_WT_SEQ) out.push(h("div", { class: "wt-seq more" }, "and " + (seqs.length - MAX_WT_SEQ) + " more " + (seqs.length - MAX_WT_SEQ === 1 ? "sequence" : "sequences")));
@@ -256,6 +266,24 @@ function wtBlock(b, many) {
     out.push(wtToggle(st.open, "wc:" + b.repoPath, shown, b.closable + " closable", b.safe > 0 ? removeSafe(b) : null));
     if (shown && full) for (const r of full.filter((x) => x.verdict === "closable")) out.push(...wtRow(r));
   }
+  return out;
+}
+// The switch at the top: the host writes the questlog.worktrees.enabled setting, so it holds in every window. Drawn at
+// once here; the model that follows the write settles it. One tooltip for both states: draw() finds the focused control by it.
+function wtSwitch(w) {
+  return h("button", { class: "wt-switch", role: "switch", "aria-checked": String(w.on), title: "Show and scan git worktrees",
+    on: { click: () => { post({ type: "setWorktrees", on: !w.on }); st.model.worktrees = { on: !w.on, total: 0, blocks: [] }; st.model.worktreeNote = ""; draw(); } } }, "Worktrees", h("span", { class: "wt-knob" }));
+}
+// Every scanned repo behind one line, closed until it is clicked, under every filter as This month is
+function wtSection(w, note) {
+  if (!w.on || (w.blocks.length === 0 && !note)) return [];
+  const open = st.open.has("wts");
+  const out = [h("div", { class: "divider" }), h("div", { class: "sec", tabindex: 0, role: "button", "aria-expanded": String(open), on: { click: () => toggle(st.open, "wts") } },
+    h("span", { class: "chev" }, icon("chev")), "Worktrees", h("span", { class: "grow" }), w.total > 0 ? h("span", { class: "pill" }, w.total) : null)];
+  if (!open) return out;
+  if (note) out.push(h("div", { class: "wt-note" }, note));
+  const named = (b) => w.blocks.filter((x) => x.repo.toLowerCase() === b.repo.toLowerCase()).length;
+  for (const b of w.blocks) out.push(...wtBlock(b, named(b) > 1).filter(Boolean));
   return out;
 }
 // A step's link (its pull request, say): the host opens it in the browser, and only an http or https address
@@ -353,9 +381,8 @@ function render() {
     h("div", { class: "s-top" }, h("span", {}, h("b", {}, s.sessions), s.sessions === 1 ? " session" : " sessions"), s.here ? h("span", { class: "pill blue" }, s.here + " here") : null),
     h("div", { class: "stack" }, seg(s.here, "var(--blue)"), seg(s.running, "var(--green)"), seg(s.waiting, "var(--red)"), seg(s.held, "var(--amber)"), h("i", { style: "flex:1;background:var(--surf2)" })),
     h("div", { class: "legend" }, leg(s.here, "b", "here"), leg(s.running, "g", "running"), leg(s.waiting, "r", "needs you"), leg(s.held, "a", "unfinished"), leg(s.idle, "", "idle"))));
-  root.append(h("div", { class: "seg", role: "group", "aria-label": "Filter" },
-    ["all", "active", "held"].map((k) => h("button", { "aria-pressed": String(f === k), on: { click: () => { st.filter = k; persist(); draw(); } } }, k === "held" ? "Unfinished" : k[0].toUpperCase() + k.slice(1)))));
-  if (m.worktreeNote) root.append(h("div", { class: "wt-note" }, m.worktreeNote));
+  root.append(h("div", { class: "top" }, h("div", { class: "seg", role: "group", "aria-label": "Filter" },
+    ["all", "active", "held"].map((k) => h("button", { "aria-pressed": String(f === k), on: { click: () => { st.filter = k; persist(); draw(); } } }, k === "held" ? "Unfinished" : k[0].toUpperCase() + k.slice(1)))), m.worktrees ? wtSwitch(m.worktrees) : null));
   if (m.note.length > 0) {
     const open = !st.closed.has("note");
     root.append(h("div", { class: "sec", tabindex: 0, role: "button", "aria-expanded": String(open), on: { click: () => toggle(st.closed, "note") } },
@@ -368,15 +395,11 @@ function render() {
     const cards = g.cards.filter(keep);
     const ended = f === "active" ? [] : (g.ended || []);
     if (cards.length === 0 && ended.length === 0 && f !== "all") continue;
-    // Active and Unfinished filter sessions: the worktree blocks show under All only
-    const blocks = f === "all" ? g.worktrees || [] : [];
     const open = !st.closed.has("g:" + g.repo);
     root.append(h("div", { class: "grp", tabindex: 0, role: "button", "aria-expanded": String(open), on: { click: () => toggle(st.closed, "g:" + g.repo) } },
-      h("span", { class: "chev" }, icon("chev")), h("span", { class: "grow" }, g.repo), cards.length ? h("span", { class: "pill" }, cards.length) : blocks.length ? null : h("span", { class: "chip" }, "no live session")));
-    shown += cards.length + ended.length + blocks.length;
+      h("span", { class: "chev" }, icon("chev")), h("span", { class: "grow" }, g.repo), cards.length ? h("span", { class: "pill" }, cards.length) : h("span", { class: "chip" }, "no live session")));
+    shown += cards.length + ended.length;
     if (open) for (const c of cards) root.append(...card(c).filter(Boolean));
-    // The worktree blocks sit after the session cards and before the ended line
-    if (open) for (const b of blocks) root.append(...wtBlock(b, blocks.length > 1).filter(Boolean));
     if (open && ended.length > 0) {
       const key = "e:" + g.repo, out = st.open.has(key);
       root.append(h("div", { class: "endedline", tabindex: 0, role: "button", "aria-expanded": String(out), on: { click: () => toggle(st.open, key) } }, h("span", { class: "chev" }, icon("chev")), ended.length + (ended.length === 1 ? " tab" : " tabs") + " closed with steps left"));
@@ -384,6 +407,7 @@ function render() {
     }
   }
   if (shown === 0) root.append(h("div", { class: "empty" }, m.groups.length === 0 ? "No live Claude Code sessions recorded. A session appears here once it calls the questlog tool (the questlog mod adds it)." : "Nothing here right now."));
+  if (m.worktrees) root.append(...wtSection(m.worktrees, m.worktreeNote));
   // The same lines /questlog-stats prints (mod/hooks/stats.ts), after the live sessions
   const mo = m.month;
   if (mo) {
