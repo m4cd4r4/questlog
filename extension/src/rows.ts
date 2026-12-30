@@ -36,6 +36,10 @@ export type Row = {
   continuedIn?: string;
   /** The session ID this one took over from at /clear; its tab may still carry that session's tag. */
   continuedFrom?: string;
+  /** Started with no window of its own: a background job, `claude -p` or the Agent SDK (mod lib.ts originOf). */
+  headless?: boolean;
+  /** A tab, or `claude -p` run from inside one: its parent process says which (model.ts placeOf). */
+  nested?: boolean;
 };
 
 import { CLOSE_EXT, closeHolds, evidenceOf, stepKey, type Close, type CloseStep } from "../../mod/hooks/close.ts";
@@ -150,13 +154,14 @@ export const dismissedFrom = (text: string): Dismissed => {
  * Live, paused and recently finished rows, newest first. Dropped: ended, hidden by hand, finished ones a
  * day old, unfinished ones a week old, and sessions that never got a message or a plan (the mod's plan
  * falls back to the first message, so an empty plan with no steps is a window that was opened and left).
- * A card another session closed stays a day from the close, ended or not, so a wrong close can be seen.
+ * A card another session closed stays a day from the close, ended or not, so a wrong close can be seen;
+ * not one /clear carried on, whose work is on the newer session's card.
  */
 export const visibleRows = (rows: readonly Row[], nowMs: number, dismissed: Dismissed = {}) =>
   rows
     .filter(
       (r) =>
-        (!r.ended || r.closed) &&
+        (!r.ended || (r.closed && !r.continuedIn)) &&
         dismissed[r.id] !== r.updatedAt &&
         nowMs - (r.closed?.at ?? r.updatedAt) < (hasWorkLeft(r) ? PARKED_MS : GONE_MS) &&
         (r.plan || r.total > 0),
@@ -251,13 +256,16 @@ export const inside = (path: string, folder: string) => {
   return p === f || p.startsWith(`${f}/`);
 };
 
+/** A headless session has no tab, so a guess by title or folder must not land on one. */
+const markedHeadless = (r: Row) => !!r.headless;
+
 /**
  * The live row whose cwd sits in one of the window's folders, else one whose repo names a folder.
  * Only when exactly one row fits: with two or more sessions in a folder this is a guess, and a
  * guess lets a click toggle the wrong session's pane.
  */
-export const rowForWorkspace = (rows: readonly Row[], folders: readonly string[], nowMs: number): Row | undefined => {
-  const live = visibleRows(rows, nowMs).filter((r) => !isStale(r, nowMs) && !r.ended && !r.closed);
+export const rowForWorkspace = (rows: readonly Row[], folders: readonly string[], nowMs: number, headless: (r: Row) => boolean = markedHeadless): Row | undefined => {
+  const live = visibleRows(rows, nowMs).filter((r) => !isStale(r, nowMs) && !r.ended && !r.closed && !headless(r));
   const byCwd = live.filter((r) => r.cwd && folders.some((f) => inside(r.cwd!, f)));
   if (byCwd.length > 0) return byCwd.length === 1 ? byCwd[0] : undefined;
   const names = folders.map((f) => norm(f).split("/").pop());
@@ -269,7 +277,7 @@ export const rowForWorkspace = (rows: readonly Row[], folders: readonly string[]
  * The row whose recorded title is this tab's label; newest wins when two sessions share a title.
  * VS Code cuts a long tab label to ~24 characters plus "…", so a cut label matches the title it starts.
  */
-export const rowForTab = (rows: readonly Row[], label: string, nowMs: number): Row | undefined => {
+export const rowForTab = (rows: readonly Row[], label: string, nowMs: number, headless: (r: Row) => boolean = markedHeadless): Row | undefined => {
   const l = label.trim();
   const cutAt = l.endsWith("…") ? l.slice(0, -1).trimEnd() : undefined;
   if (!l || cutAt === "") return undefined;
@@ -278,11 +286,10 @@ export const rowForTab = (rows: readonly Row[], label: string, nowMs: number): R
   // an older title). The tag may be the session this one continued from, so follow that link, and continuedIn too.
   const tag = sessionTagOf(l);
   if (tag) {
-    const tagOf = (id: string) => id.replace(/-/g, "").slice(0, 6).toLowerCase();
-    const forTag = (t: string) => live.find((r) => tagOf(r.id) === t);
-    let hit = forTag(tag) ?? live.find((r) => r.continuedFrom && tagOf(r.continuedFrom) === tag);
+    const forTag = (t: string) => live.find((r) => tagOfId(r.id) === t);
+    let hit = forTag(tag) ?? live.find((r) => r.continuedFrom && tagOfId(r.continuedFrom) === tag);
     for (let i = 0; hit?.continuedIn && i < 8; i++) {
-      const next = forTag(tagOf(hit.continuedIn));
+      const next = forTag(tagOfId(hit.continuedIn));
       if (!next) break;
       hit = next;
     }
@@ -290,7 +297,7 @@ export const rowForTab = (rows: readonly Row[], label: string, nowMs: number): R
   }
   return live.find((r) => {
     const t = r.title?.trim();
-    if (!t) return false;
+    if (!t || headless(r)) return false;
     return cutAt === undefined ? t === l : t === l || t.startsWith(cutAt);
   });
 };
@@ -329,6 +336,9 @@ export const resumeCommandOf = (r: Row): string | undefined =>
   hasWorkLeft(r) && r.cwd && QUOTE_SAFE.test(r.cwd) && SESSION_ID.test(r.id)
     ? `cd "${r.cwd}"; claude --resume ${r.id}`
     : undefined;
+
+/** A session's tag: the first 6 characters of its ID, as its card and its tab title show it. */
+export const tagOfId = (id: string) => id.replace(/-/g, "").slice(0, 6).toLowerCase();
 
 /** The 6 character tag a Claude tab leads with ("[8e312b] ..."), lower-cased: the first 6 characters of its session ID. */
 export const sessionTagOf = (label: string) => /^\[([0-9a-f]{6})\]/i.exec(label.trim())?.[1].toLowerCase();

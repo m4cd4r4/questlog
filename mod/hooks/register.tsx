@@ -4,9 +4,9 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Questlog, Step } from '../types'
 import {
   CLI_PATH_FILE, CLOSE_EXT, EMPTY, MIGRATED_MARKER, NOTE_FILE, OLD_DATA_DIR, PANE_POLL_MS, SCAN_CACHE_FILE, WORKTREES_DIR, accountSteps, cliPathOf, worktreeContext, bar, carryContext, carryFrom, claudeDir, closeOf, detailText, extraNowNote, filesToMigrate, isClosed, noteContext, headingOf, newlyDone, paneOpenOf, pickCard, restoreFrom, rowToWrite, sessionTitleOf, sessionsReport,
-  movesWork, sameReport, stage, statusText, stepsFromInput, tagModeOf, tagOf, tagToShow, title, topicOf, turnEndNudge, whereFromGit, whereLabel,
+  movesWork, originOf, sameReport, stage, statusText, stepsFromInput, tagModeOf, tagOf, tagToShow, title, topicOf, turnEndNudge, whereFromGit, whereLabel,
 } from './lib'
-import type { Close, Row, TagMode } from './lib'
+import type { Close, Origin, Row, TagMode } from './lib'
 import { runRetention } from './retention-job'
 import { LEDGER_DIR, ledgerLine } from './retention'
 import { entriesFromLedger, monthOf, monthSummary, statsText } from './stats'
@@ -111,7 +111,7 @@ async function writeRow($: EngineInterface, c: Questlog, ended: boolean) {
   const existing = await readRow($)
   // Ended before anything was saved: a row dated 0 says nothing, and retention would ledger it under 1970-01
   if (ended && !existing && !c.updatedAt) return
-  const row = rowToWrite(existing, id, c, ended, await $.session.root())
+  const row = rowToWrite(existing, id, c, ended, await $.session.root(), origin)
   await $.fs.write(`${dir}/questlog/${id}.json`, JSON.stringify(row)).catch(() => undefined)
 }
 
@@ -244,6 +244,9 @@ async function syncPane($: EngineInterface) {
   if (!want && shown) await $.ui.close({ id: PANE })
 }
 
+// How this process was started; set at session.start and kept through /clear, which stays in the process
+let origin: Origin | undefined
+
 let paneTick: { cancel: () => void } | undefined
 // Tool calls that could have moved a step since the last report (lib.ts movesWork): what turnEndNudge reads.
 // A turn of reads alone owes no report, or every lookup would cost a blocked turn and a questlog call (#7)
@@ -254,6 +257,13 @@ export const register: Register = (on, options) => {
   tagMode = tagModeOf(options.session_tag)
   worktreeLine = options.worktree_line !== false
   on('session.start', async ($, e, next) => {
+    // Before the first row is written
+    const [entrypoint, kind, child] = await Promise.all([
+      $.env.get('CLAUDE_CODE_ENTRYPOINT').catch(() => undefined),
+      $.env.get('CLAUDE_CODE_SESSION_KIND').catch(() => undefined),
+      $.env.get('CLAUDE_CODE_CHILD_SESSION').catch(() => undefined),
+    ])
+    origin = originOf({ isInteractive: e.isInteractive, entrypoint, kind, child })
     await $.tool.register({
       name: 'questlog',
       description:

@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { execFile } from "node:child_process";
 import * as vscode from "vscode";
-import { decodeCache, encodeCache, parseAgents, type LiveState } from "./live";
+import { decodeCache, encodeCache, parseAgents, sameLive, type LiveState } from "./live";
+import { carryHosts, claimHolds, claimWindow, dropWindow, parentsOf, readClaims, WINDOWS_DIR, type WindowClaim } from "./windows";
 import { MIGRATED_KEY, migrateSettings, OLD_SECTION } from "./migrate";
-import { buildModel, monthPlanSteps, parseMessage, worktreeRowsOf, type Section, type WebMessage } from "./model";
+import { buildModel, monthPlanSteps, parseMessage, placeOf, worktreeRowsOf, type Section, type WebMessage } from "./model";
 import { DISMISSED_FILE, LedgerReader, LIVE_CACHE_FILE, readText, Refresher } from "./refresh";
 import type { StatEntry } from "../../mod/hooks/stats.ts";
 import { pageHtml } from "./webview";
@@ -125,6 +126,17 @@ const readScanClaim = () => readClaim(scanClaimPath());
 const writeScanClaim = () => takeClaim(scanClaimPath(), process.pid, Date.now());
 const dropScanClaim = () => dropClaim(scanClaimPath(), process.pid);
 
+const windowsDir = () => join(rowsDir(), WINDOWS_DIR);
+/** Where this window's number is kept across a reload, per workspace. */
+const WINDOW_KEY = "questlog.windowNumber";
+// How often, and how many times, a reloading window waits for its old extension host to give the number back
+const WINDOW_WAIT_MS = 500;
+const WINDOW_WAITS = 6;
+// A process whose parent could not be read is asked about this many times, never on every poll
+const MAX_HOST_ASKS = 2;
+
+const placeText = ({ window, headless }: { window?: number; headless?: true }) => (headless ? "headless" : window ? `window ${window}` : "");
+
 const notePath = () => join(rowsDir(), NOTE_FILE);
 
 const folders = () => (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
@@ -154,13 +166,13 @@ const DETAILS_VIEW_TYPE = "questlog.details";
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Read-only page for one session, drawn in VS Code's own colours. */
-function detailsHtml(r: Row, now: number) {
+function detailsHtml(r: Row, now: number, place: string) {
   const mark: Record<AccountedStep["status"], string> = { done: "&#10003;", now: "&#8594;", todo: "&#9675;", "not needed": "&#10005;" };
   // The same accounted view the card draws, so a closed step reads closed here too
   const steps = accountedSteps(r)
     .map((s) => `<li class="${s.status.replace(" ", "-")}"><span class="m">${mark[s.status]}</span><span>${esc(s.text)}${s.detail ? `<span class="d">${esc(s.detail)}</span>` : ""}</span></li>`)
     .join("");
-  const where = [r.repo, r.where || r.branch].filter(Boolean).join(" · ");
+  const where = [r.repo, r.where || r.branch, place].filter(Boolean).join(" · ");
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <style>
 body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);padding:16px 20px;line-height:1.5}
@@ -180,7 +192,7 @@ li.now{font-weight:600;color:var(--vscode-textLink-foreground)}
 </body></html>`;
 }
 
-function tooltip(r: Row, now: number, scope: string, paneOpen: boolean) {
+function tooltip(r: Row, now: number, scope: string, paneOpen: boolean, place: string) {
   const md = new vscode.MarkdownString(undefined, true);
   md.appendMarkdown(`**${planOf(r)}**${scope ? ` · ${scope}` : ""}\n\n`);
   const done = doneOf(r);
@@ -196,7 +208,7 @@ function tooltip(r: Row, now: number, scope: string, paneOpen: boolean) {
     md.appendMarkdown(i === Math.min(steps.length, MAX_TOOLTIP_STEPS) - 1 ? "\n\n" : "  \n");
   });
   if (steps.length > MAX_TOOLTIP_STEPS) md.appendMarkdown(`and ${steps.length - MAX_TOOLTIP_STEPS} more\n\n`);
-  const where = [r.repo, r.where || r.branch].filter(Boolean).join(" · ");
+  const where = [r.repo, r.where || r.branch, place].filter(Boolean).join(" · ");
   if (where) md.appendMarkdown(`${where}\n\n`);
   if (r.cwd) md.appendMarkdown(`\`${r.cwd}\`\n\n`);
   md.appendMarkdown(`Session \`${r.id}\` [Copy](${copyIdLink(r.id)}) · [${paneOpen ? "Hide panel" : "Show panel"}](${paneLink(r.id)})\n\n`);
@@ -217,6 +229,8 @@ class QuestlogView implements vscode.WebviewViewProvider {
   folders: string[] = [];
   /** Running sessions per `claude agents --json`; undefined until read, or when the command is off or fails. */
   live: Map<string, LiveState> | undefined;
+  /** The open VS Code windows and the number each one claimed. */
+  windows: WindowClaim[] = [];
   /** The session whose tab last had focus in this window; sticky while a file has focus. */
   focusedId: string | undefined;
   /** The worktree scan cache as last read; the page may only open or copy a path it holds. */
@@ -246,7 +260,7 @@ class QuestlogView implements vscode.WebviewViewProvider {
   onVisible: (() => void) | undefined;
 
   fire() {
-    const model = buildModel({ rows: this.rows, plans: this.plans, note: this.note, now: Date.now(), focusedId: this.focusedId, dismissed: this.dismissed, openTags: this.openTags, folders: this.folders, live: this.live, ledger: this.ledger, scan: this.scan, scanning: this.scanning, worktreesOn: sectionOn("worktrees"), monthOn: sectionOn("month") });
+    const model = buildModel({ rows: this.rows, plans: this.plans, note: this.note, now: Date.now(), focusedId: this.focusedId, dismissed: this.dismissed, openTags: this.openTags, folders: this.folders, live: this.live, windows: this.windows, ledger: this.ledger, scan: this.scan, scanning: this.scanning, worktreesOn: sectionOn("worktrees"), monthOn: sectionOn("month") });
     void this.view?.webview.postMessage({ type: "model", model });
   }
 }
@@ -398,7 +412,7 @@ export function activate(context: vscode.ExtensionContext) {
   let detailsId = "";
   const drawDetails = () => {
     const row = tree.rows.find((x) => x.id === detailsId);
-    if (details && row) details.webview.html = detailsHtml(row, Date.now());
+    if (details && row) details.webview.html = detailsHtml(row, Date.now(), placeText(placeOf(row, tree.live?.get(row.id), tree.windows)));
   };
 
   const log = vscode.window.createOutputChannel("Questlog");
@@ -406,6 +420,40 @@ export function activate(context: vscode.ExtensionContext) {
   void writeWhole(cliPathFileIn(questlogDir()), cliPathText(context.extensionPath)).catch((e: unknown) => {
     log.appendLine(`${new Date().toISOString()} could not write the worktree CLI path: ${e instanceof Error ? e.message : String(e)}`);
   });
+  // This window's own number, as the cards name it; shown once a second window is open
+  const windowItem = vscode.window.createStatusBarItem("questlog.window", vscode.StatusBarAlignment.Left, 51);
+  windowItem.name = "Questlog window number";
+  windowItem.command = `${VIEW}.focus`;
+  let windowNo: number | undefined;
+  let claiming = false;
+  let disposed = false;
+  /** Takes a number, or checks that this window still holds its own. */
+  const holdWindow = async () => {
+    if (claiming || disposed) return;
+    claiming = true;
+    try {
+      const preferred = windowNo ?? context.workspaceState.get<number>(WINDOW_KEY);
+      let n = preferred ? await claimWindow(windowsDir(), process.pid, { preferred, onlyPreferred: true }) : undefined;
+      for (let i = 0; preferred && !n && !windowNo && !disposed && i < WINDOW_WAITS; i++) {
+        await new Promise((r) => setTimeout(r, WINDOW_WAIT_MS));
+        n = await claimWindow(windowsDir(), process.pid, { preferred, onlyPreferred: true });
+      }
+      n ??= await claimWindow(windowsDir(), process.pid);
+      // The window closed while this was asking: give the number back
+      if (disposed) {
+        if (n) dropWindow(windowsDir(), n);
+        return;
+      }
+      if (n === windowNo) return;
+      windowNo = n;
+      void context.workspaceState.update(WINDOW_KEY, n);
+      update();
+    } catch (e) {
+      log.appendLine(`${new Date().toISOString()} could not take a window number: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      claiming = false;
+    }
+  };
   // Removing a worktree: every decision is in worktrees/close.ts, where it is tested. Here it only gets VS Code's
   // confirmation, the real git, file system and server lister, and what this window knows about folders in use.
   const removeCommand = () => removeCommandOf(vscode.workspace.getConfiguration("questlog").get<unknown>("worktrees.removeCommand"));
@@ -445,13 +493,22 @@ export function activate(context: vscode.ExtensionContext) {
   let polling = false;
   /** Takes the answer. Off the refresh path, a change redraws. */
   const adopt = (next: Map<string, LiveState> | undefined, redraw = true) => {
-    const same = (!next && !tree.live) || (next && tree.live && next.size === tree.live.size && [...next].every(([k, v]) => { const o = tree.live!.get(k); return o?.status === v.status && o.waitingFor === v.waitingFor; }));
+    const same = (!next && !tree.live) || (next && tree.live && next.size === tree.live.size && [...next].every(([k, v]) => sameLive(v, tree.live!.get(k))));
     tree.live = next;
     if (!same && redraw) update();
   };
   const readLiveCache = async (maxAgeMs: number) => {
     const text = await readText(liveCachePath());
     return text === undefined ? undefined : decodeCache(text, Date.now(), maxAgeMs);
+  };
+  const hostAsks = new Map<number, number>();
+  /** Finds the window host of each session it is not known for yet: one process call, and only when a session is new. */
+  const placeSessions = async (next: Map<string, LiveState>) => {
+    const pids = carryHosts(next, tree.live).filter((p) => (hostAsks.get(p) ?? 0) < MAX_HOST_ASKS);
+    if (pids.length === 0) return;
+    for (const p of pids) hostAsks.set(p, (hostAsks.get(p) ?? 0) + 1);
+    const parents = await parentsOf(realRun, pids);
+    for (const s of next.values()) if (s.pid && !s.host && parents.has(s.pid)) s.host = parents.get(s.pid);
   };
   // The command costs about half a CPU-second, so the windows share one answer per interval, and only a window showing the Questlog panel asks
   const pollLive = async (redraw = true) => {
@@ -473,8 +530,7 @@ export function activate(context: vscode.ExtensionContext) {
     await writeLiveCache((await readLiveCache(STALE_LIVE_TICKS * gap))?.live);
     // Fixed arguments, no user input; the shell is there because npm installs claude as claude.cmd on Windows
     const t0 = Date.now();
-    execFile("claude", ["agents", "--json"], { timeout: 8000, windowsHide: true, shell: true, maxBuffer: 1 << 20 }, (err, out) => {
-      polling = false;
+    execFile("claude", ["agents", "--json"], { timeout: 8000, windowsHide: true, shell: true, maxBuffer: 1 << 20 }, async (err, out) => {
       const next = err ? undefined : parseAgents(out);
       // One line per change of outcome, so a silent fall-back to the files is findable
       const outcome = err ? `failed: ${err.message.split("\n")[0]}` : next ? `ok, ${next.size} running` : "unreadable output";
@@ -482,6 +538,8 @@ export function activate(context: vscode.ExtensionContext) {
         log.appendLine(`${new Date().toISOString()} claude agents --json ${outcome} (${Date.now() - t0} ms)`);
         lastOutcome = outcome;
       }
+      if (next) await placeSessions(next).catch(() => undefined);
+      polling = false;
       void writeLiveCache(next);
       adopt(next);
     });
@@ -505,6 +563,7 @@ export function activate(context: vscode.ExtensionContext) {
     tree.note = snap.note;
     tree.dismissed = snap.dismissed;
     tree.plans = snap.plans;
+    tree.windows = (await readClaims(windowsDir())).filter((c) => claimHolds(c));
     // Off: no block is drawn and this window never scans; `questlog-wt scan` still writes the cache
     tree.scan = worktreesOn() ? await readScanFile(scanCachePath()) : undefined;
     draw();
@@ -635,19 +694,27 @@ export function activate(context: vscode.ExtensionContext) {
     const active = vscode.window.tabGroups.activeTabGroup.activeTab;
     const isDetails = active?.input instanceof vscode.TabInputWebview && active.input.viewType.includes(DETAILS_VIEW_TYPE);
     const label = isDetails ? "" : active?.label ?? "";
-    const tab = rowForTab(tree.rows, label, now);
+    const headless = (r: Row) => !!placeOf(r, tree.live?.get(r.id), tree.windows).headless;
+    const tab = rowForTab(tree.rows, label, now, headless);
     // A Claude tab with no row yet (no plan or message) is a session of its own: it must not inherit the last tab's focus
     const planless = !tab && isSessionTab(label);
     if (tab) tree.focusedId = tab.id;
     else if (planless) tree.focusedId = undefined;
     const focused = visibleRows(tree.rows, now, tree.dismissed).find((r) => r.id === tree.focusedId);
-    const shown = focused ?? (planless ? undefined : rowForWorkspace(tree.rows, folders(), now));
+    const shown = focused ?? (planless ? undefined : rowForWorkspace(tree.rows, folders(), now, headless));
     tree.fire();
     const live = visibleRows(tree.rows, now, tree.dismissed).filter((r) => !isStale(r, now) && !r.ended && !r.closed);
     if (tree.view) tree.view.badge = live.length > 0 ? { value: live.length, tooltip: `${live.length} live session${live.length === 1 ? "" : "s"}` } : undefined;
+    if (windowNo && tree.windows.length > 1) {
+      windowItem.text = `$(window) W${windowNo}`;
+      windowItem.tooltip = `This is window ${windowNo}. Questlog's cards name the window each session is open in.`;
+      windowItem.show();
+    } else {
+      windowItem.hide();
+    }
     if (shown) {
       status.text = `$(questlog-logo) ${statusText(shown)}`;
-      status.tooltip = tooltip(shown, now, focused ? "this tab" : "this window", paneOpen.get(shown.id) ?? false);
+      status.tooltip = tooltip(shown, now, focused ? "this tab" : "this window", paneOpen.get(shown.id) ?? false, placeText(placeOf(shown, tree.live?.get(shown.id), tree.windows)));
       status.command = { title: "Show or hide the questlog panel", command: PANE_COMMAND, arguments: [shown.id] };
       status.show();
       void readPane(shown.id);
@@ -706,6 +773,7 @@ export function activate(context: vscode.ExtensionContext) {
       refresher.changed();
       void readLedger();
     }
+    void holdWindow();
     update();
     void maybeScan(false);
   }, TICK_MS);
@@ -716,6 +784,7 @@ export function activate(context: vscode.ExtensionContext) {
     log,
     viewReg,
     status,
+    windowItem,
     vscode.commands.registerCommand("questlog.refresh", () => {
       update();
       void maybeScan(true);
@@ -769,8 +838,9 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.window.tabGroups.onDidChangeTabs(update),
     vscode.window.tabGroups.onDidChangeTabGroups(update),
     // A window closed mid-scan gives its claim back, so the next window does not wait ten minutes
-    { dispose: () => { clearInterval(tick); clearInterval(liveTick); clearTimeout(timer); watcher?.close(); if (tree.scanning) void dropScanClaim(); } },
+    { dispose: () => { disposed = true; if (windowNo) dropWindow(windowsDir(), windowNo); clearInterval(tick); clearInterval(liveTick); clearTimeout(timer); watcher?.close(); if (tree.scanning) void dropScanClaim(); } },
   );
+  void holdWindow();
   update();
 }
 

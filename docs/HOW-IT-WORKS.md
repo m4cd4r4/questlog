@@ -27,7 +27,8 @@ Extension settings:
 | `questlog.agentViewSeconds` | `10` | How often to ask, in seconds. Minimum 5 |
 | `questlog.registryPath` | empty | Worktree registry the parent plans are read from. Empty means `workspaces/registry.json` in the Claude config folder |
 | `questlog.resumeCommand` | `git worktree add ../{slug} -b {slug}` | Command copied when you click a plan slice that has no worktree yet. `{slug}` becomes the slice's slug |
-| `questlog.worktrees.enabled` | `true` | Show a Worktrees block under each repo. Off hides it and stops this window from scanning |
+| `questlog.worktrees.enabled` | `true` | Show the Worktrees section. Off hides it and stops this window from scanning |
+| `questlog.month.enabled` | `true` | Show the This month section |
 | `questlog.worktrees.scanMinutes` | `15` | How often to read every worktree again, in minutes. Minimum 5. Refresh scans straight away |
 | `questlog.worktrees.parallel` | `1` | How many worktrees of one repo are read at once |
 | `questlog.worktrees.perRepoSeconds` | `20` | Time limit for reading one repo, in seconds. Minimum 1 |
@@ -57,9 +58,17 @@ Old rows are deleted. Once a day, at the start of a session, the mod deletes eac
 
 Hidden sessions live in `dismissed.json` in the same folder. Sessions continued with /clear, finished sessions in closed tabs, and sessions that never got a message or a plan are hidden.
 
+Each open VS Code window holds one small file, `windows/<number>.json`, naming its process. The next window takes the lowest free number, and a closed window's number is free again.
+
+## Window numbers
+
+VS Code gives its windows no number, so Questlog does. With two or more open, the status bar shows this window's number, such as W2, and each card shows the number of the window its session is in. A reloaded window gets its number back.
+
+A session is placed by its parent process, so no number shows for a Claude session in a terminal. A session with no window of its own is marked "headless": a background job, or a one-off `claude -p` run. A one-off run started from inside a Claude tab is marked only while it runs.
+
 ## What it reads and sends
 
-Reads and writes `~/.claude/questlog/`, and deletes rows in it past the times above. Runs `git` in the session's directory to find the repo and branch. The extension also runs `claude agents --json` and reads the worktree registry if one exists. The Worktrees section runs `git` in each worktree of the repo and reads each worktree's folder to get its size. It reads the worktree registry and PortPilot's files if they exist. To see if a branch's pull request is merged it runs `gh pr list`. This asks GitHub and is the only network request. At session start the mod runs the extension's worktree script with `node` to add one line about the repo's worktrees. Turn it off with `worktree_line`. A worktree is removed only when you click Remove worktree and confirm. Removing runs `git worktree remove`, and deletes the local branch only when nothing on it is missing from its upstream or its pull request.
+Reads and writes `~/.claude/questlog/`, and deletes rows in it past the times above. Runs `git` in the session's directory to find the repo and branch. The extension also runs `claude agents --json` and reads the worktree registry if one exists. The Worktrees section runs `git` in each worktree of the repo and reads each worktree's folder to get its size. It reads the worktree registry and PortPilot's files if they exist. To tell which window a session is in, it looks up the parent process of each running session. To see if a branch's pull request is merged it runs `gh pr list`. This asks GitHub and is the only network request. At session start the mod runs the extension's worktree script with `node` to add one line about the repo's worktrees. Turn it off with `worktree_line`. A worktree is removed only when you click Remove worktree and confirm. Removing runs `git worktree remove`, and deletes the local branch only when nothing on it is missing from its upstream or its pull request.
 
 ## Moving from Session Compass
 
@@ -75,7 +84,7 @@ Every Claude Code session has an ID. Questlog uses the first six characters, lik
 
 **The setting.** With `session_tag` set to `never`, two sessions with the same title can share a footer.
 
-**Where else to find it.** The full ID is in a session's details tab, in the footer hover card, and behind the card's Copy button.
+**Where else to find it.** The full ID is in a session's details tab, in the footer hover card, and behind the card's Copy button. Each card also shows the six characters; click them to copy the full ID.
 
 ## Parent plans
 

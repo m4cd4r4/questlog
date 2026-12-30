@@ -87,6 +87,9 @@ Start a new Claude Code session and give it a task with 3 or more steps, such as
 - Each card shows the plan, a progress bar and the step it is on.
 - A summary strip counts sessions here, running, needing you, unfinished and idle.
 - All, Active and Unfinished filters.
+- With two or more VS Code windows open, each card shows its window's number, such as W2. The same number is in that window's status bar.
+- Each card shows the session's short ID. Click it to copy the full one.
+- A background job or a one-off `claude -p` run is marked "headless": it has no window to look for.
 - The status bar shows the stage of the session in the active tab.
 - Hovering a session lists every step. Clicking a step shows its detail.
 - Hover the Questlog item in the status bar to see every step, the repo and branch, the folder, and the session ID with a Copy link.

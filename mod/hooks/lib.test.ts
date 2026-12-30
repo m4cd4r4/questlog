@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { WORKTREE_LINE_MAX, cliPathOf, worktreeContext } from './lib'
-import { EMPTY, accountSteps, carryContext, carryFrom, filesToMigrate, stepsFromInput, noteContext, pickCard, STALE_MS, claudeDir, claudeDirOf, headingOf, movesWork, newlyDone, paneOpenOf, restoreFrom, rowOf, rowToWrite, sameReport, sessionTitleOf, sessionsReport, tagModeOf, tagOf, tagToShow, statusText, title, topicOf, turnEndNudge, whereFromGit } from './lib'
+import { EMPTY, accountSteps, carryContext, carryFrom, filesToMigrate, stepsFromInput, noteContext, pickCard, STALE_MS, claudeDir, claudeDirOf, headingOf, movesWork, newlyDone, originOf, paneOpenOf, restoreFrom, rowOf, rowToWrite, sameReport, sessionTitleOf, sessionsReport, tagModeOf, tagOf, tagToShow, statusText, title, topicOf, turnEndNudge, whereFromGit } from './lib'
 import type { Row } from './lib'
 
 const steps = [
@@ -21,6 +21,44 @@ test('pickCard: three sessions in one folder, only an ID or tag that fits one ca
   for (const refused of ['aaaaaa', 'Same plan', 'cccccc', 'dddddd', 'eeeeee', '', 'bbb', 'ffffff']) expect('error' in pick(refused)).toBe(true)
   expect((pick('') as { error: string }).error).toContain('bbbbbb Other 1/3')
   expect((pick('') as { error: string }).error).not.toContain('dddddd')
+})
+
+test('pickCard: a session that /clear carried on is not offered or closed; reopened, it is', () => {
+  const card = (id: string, extra: Partial<Row> = {}): Row => ({ id, repo: 'shop', where: '', plan: 'Same plan', done: 1, total: 3, now: '', updatedAt: 5, ...extra })
+  const cleared = card('aaaaaa01-0', { ended: true, continuedIn: 'bbbbbb02-0' })
+  const next = card('bbbbbb02-0', { continuedFrom: 'aaaaaa01-0' })
+  const refused = pickCard([cleared, next], 'cccccc00-0', 'shop', 'aaaaaa') as { error: string }
+  expect(refused.error).toContain('fits 0 cards')
+  expect(refused.error).toContain('bbbbbb Same plan 1/3')
+  expect(refused.error).not.toContain('aaaaaa Same plan')
+  const reopened = { ...cleared, ended: false }
+  expect(pickCard([reopened, next], 'cccccc00-0', 'shop', 'aaaaaa')).toEqual({ row: reopened })
+})
+
+// What each kind of start gives its process, as measured on Claude Code 2.1.354
+test('originOf: one-off runs and background jobs are headless; a tab and a terminal are not; one started in a tab is left to the panel', () => {
+  const tab = { isInteractive: false, entrypoint: 'claude-vscode' }
+  expect(originOf(tab)).toEqual({})
+  expect(originOf({ isInteractive: true, entrypoint: 'cli' })).toEqual({})
+  expect(originOf({ isInteractive: true, entrypoint: 'cli', child: '1' })).toEqual({})
+  expect(originOf({ isInteractive: false, entrypoint: 'sdk-cli' })).toEqual({ headless: true })
+  expect(originOf({ isInteractive: false, entrypoint: 'sdk-cli', child: '1' })).toEqual({ headless: true })
+  expect(originOf({ isInteractive: true, entrypoint: 'cli', kind: 'bg' })).toEqual({ headless: true })
+  expect(originOf({ ...tab, child: '1' })).toEqual({ nested: true })
+  // A tab in a window that a background job opened inherits its kind
+  expect(originOf({ ...tab, child: '1', kind: 'bg' })).toEqual({ nested: true })
+  expect(originOf({})).toEqual({})
+})
+
+test('rowToWrite: how the session was started is on its row, dropped when it is reopened in a tab, kept when not known', () => {
+  const c = { ...EMPTY, plan: 'P', updatedAt: 5 }
+  const run = rowToWrite(undefined, 's1', c, true, '/w', { headless: true })
+  expect(run.headless).toBe(true)
+  expect(rowToWrite(run, 's1', { ...c, updatedAt: 9 }, false, '/w').headless).toBe(true)
+  expect('headless' in rowToWrite(run, 's1', { ...c, updatedAt: 9 }, false, '/w', {})).toBe(false)
+  // An empty questlog keeps the saved row, and still drops the old answer
+  expect('headless' in rowToWrite(run, 's1', { ...EMPTY, updatedAt: 9 }, false, '/w', {})).toBe(false)
+  expect(rowToWrite(run, 's1', c, false, '/w', { nested: true })).toEqual({ ...rowOf('s1', c, false, '/w'), startedAt: 5, nested: true })
 })
 
 test('sameReport: the same plan and steps restated is no new report; a status, text, detail or check change is', () => {

@@ -1,6 +1,6 @@
 {
   "name": "questlog",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Tab title, panel and /sessions list showing where each session is: repo, branch, plan, stage, now, done, todo",
   "author": {
     "name": "Macdara"

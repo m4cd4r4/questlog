@@ -68,13 +68,17 @@ svg { display: block; }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--blue) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 6px transparent; } }
 @media (prefers-reduced-motion: reduce) { .dot.live { animation: none; } }
 .steps { display: flex; gap: 3px; }
-.steps i { width: 16px; height: 4px; border-radius: 2px; background: var(--surf2); }
+.steps i { flex: 0 1 16px; width: 16px; min-width: 2px; height: 4px; border-radius: 2px; background: var(--surf2); }
 .steps i.on { background: var(--accent); }
 .steps i.hold { background: var(--amber); }
 .chip { font-size: 11px; padding: 1px 7px; border-radius: 5px; background: var(--surf2); color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cnt { white-space: nowrap; }
+.chip.win { display: inline-block; overflow: visible; margin-right: 6px; padding: 0 6px; font-weight: 600; line-height: 16px; color: var(--ink); }
+.chip.win.off { font-weight: 400; color: var(--mute); }
+.chip.tag { flex: none; border: 0; background: none; padding: 0; margin-left: auto; cursor: pointer; font-family: var(--vscode-editor-font-family, monospace); }
+.chip.tag:hover { color: var(--ink); text-decoration: underline; }
 .chip.amber, .chip.blue { flex: none; }
-.steps { flex: none; }
+.steps { flex: 0 1 auto; min-width: 28px; }
 .chip.amber { background: var(--amber-bg); color: var(--amber); }
 .chip.blue { background: var(--blue-bg); color: var(--blue); }
 .caret { display: inline-block; width: 10px; margin-right: 6px; color: var(--faint); transition: transform .15s; }
@@ -346,16 +350,22 @@ function card(c) {
   const acts = c.kind === "session"
     ? [act("Open details", "open", { type: "details", id: c.id }), act("Copy session ID", "copy", { type: "copyId", id: c.id }), ...(c.canResume ? [act("Reopen session", "resume", { type: "copySessionResume", id: c.id })] : []), ...(c.closedBy ? [act("Undo close", "undo", { type: "undoClose", id: c.id })] : c.total > 0 && c.done < c.total ? [act("Close", "check", { type: "close", id: c.id })] : []), act("Show or hide Questlog panel", "panel", { type: "pane", id: c.id }), act("Hide this session", "x", { type: "dismiss", id: c.id })]
     : [];
+  // The session's short ID, as its tab title can carry it; a click copies the whole one
+  const tag = c.tag ? h("button", { class: "chip tag", title: "Copy session ID " + c.id, on: { click: (e) => { e.stopPropagation(); post({ type: "copyId", id: c.id }); } } }, c.tag) : null;
+  const tail = [c.state === "here" ? h("span", { class: "chip blue" }, "this tab") : null, c.where ? h("span", { class: "chip", title: c.where }, c.where) : null, tag];
+  // Ahead of the title, so a long title cut short never hides it
+  const place = c.headless ? h("span", { class: "chip win off", title: "Started without a VS Code window: a background job, or claude -p" }, "headless")
+    : c.window ? h("span", { class: "chip win", title: "Open in VS Code window " + c.window + ". Each window shows its number in the status bar." }, "W" + c.window) : null;
   const meta = c.total > 0
-    ? [segments(c), h("span", { class: "cnt" }, c.done + " of " + c.total), c.held ? h("span", { class: "chip amber" }, c.held + " held") : null, c.state === "here" ? h("span", { class: "chip blue" }, "this tab") : null, c.where ? h("span", { class: "chip", title: c.where }, c.where) : null]
-    : [c.state === "here" ? h("span", { class: "chip blue" }, "this tab") : null, c.where ? h("span", { class: "chip", title: c.where }, c.where) : null];
+    ? [segments(c), h("span", { class: "cnt" }, c.done + " of " + c.total), c.held ? h("span", { class: "chip amber" }, c.held + " held") : null, ...tail]
+    : tail;
   const head = h("div", {
     class: "card" + (c.state === "here" ? " sel" : ""), tabindex: 0, "aria-expanded": expandable ? String(expanded) : null,
     on: { click: () => { if (expandable) flip(ckey, expanded); else if (c.kind === "session") post({ type: "details", id: c.id }); },
       keydown: (e) => { if (e.target === head && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); head.click(); } } },
   },
     h("span", { class: "dot " + DOT[c.state] }),
-    h("span", { class: "t", title: c.title }, expandable ? h("span", { class: "caret" }, "\\u203a") : null, c.title),
+    h("span", { class: "t", title: c.title }, expandable ? h("span", { class: "caret" }, "\\u203a") : null, place, c.title),
     h("span", { class: "age" }, c.age),
     h("span", { class: "acts" }, acts),
     h("span", { class: "meta" }, meta),

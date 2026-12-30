@@ -7,8 +7,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { buildModel, worktreeRowsOf } from "../src/model.ts";
 import { plansFromRegistry, type ParentPlan, type RegistryEntry } from "../src/plans.ts";
+import type { LiveState } from "../src/live.ts";
 import type { Row } from "../src/rows.ts";
 import { pageHtml } from "../src/webview.ts";
+import type { WindowClaim } from "../src/windows.ts";
 import type { ScanFile, ScannedRepo, ScannedWorktree } from "../src/worktrees/scan.ts";
 // The scan's shape is built by the tests' own helpers, so a new fact field is added in one place.
 import { scannedRepo as repo, scannedWt as wt } from "../test/worktrees-fixtures.ts";
@@ -109,7 +111,7 @@ const row = (id: string, repoName: string, plan: string, over: Partial<Row> = {}
 /** A tab closed with steps left: every scene has one, so the ended line shows. */
 const ended = (id: string, repoName: string, plan: string): Row => row(id, repoName, plan, { ended: true, done: 2, total: 5, updatedAt: NOW - 3 * HOUR });
 
-type Seed = { scan: ScanFile; rows: Row[]; focusedId?: string; plans?: ParentPlan[]; state?: Record<string, unknown> };
+type Seed = { scan: ScanFile; rows: Row[]; focusedId?: string; plans?: ParentPlan[]; live?: Map<string, LiveState>; windows?: WindowClaim[]; state?: Record<string, unknown> };
 const example = (): Seed => ({
   scan: scanOf([exampleRepo(), quietRepo()]),
   rows: [
@@ -123,6 +125,26 @@ const example = (): Seed => ({
   focusedId: "11111111-aaaa-4bbb-8ccc-000000000001",
 });
 
+/** Three windows, two sessions with one title, a background job, and a session in a terminal outside VS Code. */
+const windowsScene = (): Seed => {
+  const id = (start: string) => `${start}-aaaa-4bbb-8ccc-000000000000`;
+  const [form, formToo, search, links, notes] = ["3f9a1c07", "b82e40d1", "61c7f5e9", "d04b93a2", "9e15ac68"].map(id);
+  const busy = (host?: number): LiveState => ({ status: "busy", ...(host ? { host } : {}) });
+  return {
+    scan: scanOf([]),
+    rows: [
+      row(form, "acme-app", "Checkout form rework", { where: "checkout-form", done: 2, total: 5, now: "Validate the postcode field", updatedAt: NOW - MIN, steps: [] }),
+      row(formToo, "acme-app", "Checkout form rework", { where: "checkout-totals", done: 1, total: 4, now: "Round the tax line", updatedAt: NOW - 3 * MIN }),
+      row(search, "acme-app", "Search index tidy", { done: 3, total: 6, updatedAt: NOW - 6 * MIN }),
+      row(links, "acme-app", "Check every outgoing link", { done: 1, total: 2, now: "Follow the redirects", updatedAt: NOW - 8 * MIN, headless: true }),
+      row(notes, "field-notes", "Offline map tiles", { done: 2, total: 3, now: "Cache the first zoom level", updatedAt: NOW - 11 * MIN }),
+    ],
+    focusedId: form,
+    live: new Map([[form, busy(101)], [formToo, busy(102)], [search, { status: "waiting", waitingFor: "permission prompt", host: 103 }], [links, busy()], [notes, busy(900)]]),
+    windows: [{ n: 1, pid: 101, at: NOW }, { n: 2, pid: 102, at: NOW }, { n: 3, pid: 103, at: NOW }],
+  };
+};
+
 /** Twelve repos, most with no session: what the section is folded away for. */
 const manyRepos = (): ScannedRepo[] => [exampleRepo(), quietRepo(), largeRepo(), ...["api-gateway", "blog", "design-tokens", "docs-site", "game-lab", "infra", "mail-worker", "mobile-app", "status-page"].map((name, r) =>
   repo(`/work/${name}`, [wt(`/work/${name}`, "main", { main: true }), ...Array.from({ length: 2 + (r * 5) % 9 }, (_, i) =>
@@ -132,6 +154,7 @@ const SEEDS: Record<string, Seed> = {
   many: { ...example(), scan: scanOf(manyRepos()) },
   "many-open": { ...example(), scan: scanOf(manyRepos()), state: { open: ["wts"] } },
   example: example(),
+  windows: windowsScene(),
   // The same, with one row opened to its reason and facts and the closable rows shown
   "example-open": { ...example(), state: { open: ["wts", "wb:/work/acme-app", "w:/work/acme-app-pricing-table", "wc:/work/acme-app"] } },
   sequence: {
@@ -185,10 +208,10 @@ const NONCE = "preview";
 const asScript = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
 
 const page = (seed: string, theme: string, withScan: boolean): string => {
-  const { rows, focusedId, plans = [], state = {} } = SEEDS[seed];
+  const { rows, focusedId, plans = [], live, windows, state = {} } = SEEDS[seed];
   // Without the scan the page is what it was before the Worktrees block: no block, plan cards from the registry only
   const scan: ScanFile = withScan ? SEEDS[seed].scan : scanOf([]);
-  const model = buildModel({ rows, plans, note: [], now: NOW, ...(withScan ? { scan } : {}), ...(focusedId ? { focusedId } : {}) });
+  const model = buildModel({ rows, plans, note: [], now: NOW, ...(withScan ? { scan } : {}), ...(focusedId ? { focusedId } : {}), ...(live ? { live } : {}), ...(windows ? { windows } : {}) });
   // The host's answer to worktreeRows, worked out here for every block, so the toggles open in the browser too
   const answers = Object.fromEntries(scan.repos.map((r) => [r.path, worktreeRowsOf(scan, plans, NOW, r.path) ?? []]));
   const vars = Object.entries(THEMES[theme]).map(([k, v]) => `${k}: ${v};`).join(" ");

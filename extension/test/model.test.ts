@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildModel, monthPlanSteps, parseMessage } from "../src/model.ts";
+import { buildModel, monthPlanSteps, parseMessage, placeOf } from "../src/model.ts";
 import { GONE_MS, STALE_MS, type Row } from "../src/rows.ts";
 import type { ParentPlan } from "../src/plans.ts";
 
@@ -230,4 +230,33 @@ test("buildModel: This month lists each repo's finished and closed plans, newest
   assert.deepEqual(monthPlanSteps(rows, ledger, "d"), [{ status: "done", text: "Merge", link: "https://example.test/pr/3" }]);
   assert.deepEqual(monthPlanSteps(rows, ledger, "c"), []);
   assert.deepEqual(monthPlanSteps(rows, ledger, "nobody"), []);
+});
+
+const WINDOWS = [{ n: 1, pid: 11, at: 0 }, { n: 2, pid: 22, at: 0 }];
+
+test("two sessions with one title in two windows: each card has its own window number and session ID", () => {
+  const a = "aaaaaaaa-0000-4000-8000-000000000001", b = "bbbbbbbb-0000-4000-8000-000000000002", t = "cccccccc-0000-4000-8000-000000000003";
+  const rows = [a, b, t].map((id) => row({ id, plan: "Same title", total: 2, done: 1 }));
+  const live = new Map([[a, { status: "busy" as const, host: 11 }], [b, { status: "busy" as const, host: 22 }], [t, { status: "busy" as const, host: 99 }]]);
+  const cards = buildModel({ ...input(rows), live, windows: WINDOWS }).groups[0].cards;
+  const seen = new Map(cards.map((c) => [c.id, [c.tag, c.window]]));
+  assert.deepEqual([seen.get(a), seen.get(b), seen.get(t)], [["aaaaaa", 1], ["bbbbbb", 2], ["cccccc", undefined]]);
+});
+
+test("with one window open no card names it", () => {
+  assert.deepEqual(placeOf(row({}), { status: "busy", host: 11 }, WINDOWS.slice(0, 1)), {});
+});
+
+test("headless: by its row, by the live list, or by a parent process that is no window", () => {
+  const busy = (host?: number) => ({ status: "busy" as const, ...(host ? { host } : {}) });
+  assert.deepEqual(placeOf(row({ headless: true }), undefined, WINDOWS), { headless: true });
+  assert.deepEqual(placeOf(row({}), { status: "busy", background: true }, WINDOWS), { headless: true });
+  // A one-off run started from a tab, and a tab in a window that a Claude session opened, look alike in the row
+  assert.deepEqual(placeOf(row({ nested: true }), busy(99), WINDOWS), { headless: true });
+  assert.deepEqual(placeOf(row({ nested: true }), busy(22), WINDOWS), { window: 2 });
+  assert.deepEqual(placeOf(row({ nested: true }), busy(11), WINDOWS.slice(0, 1)), {});
+  // Not known yet, or the session has ended: nothing is claimed
+  assert.deepEqual(placeOf(row({ nested: true }), busy(), WINDOWS), {});
+  assert.deepEqual(placeOf(row({ nested: true }), busy(99), []), {});
+  assert.deepEqual(placeOf(row({ nested: true }), undefined, WINDOWS), {});
 });
