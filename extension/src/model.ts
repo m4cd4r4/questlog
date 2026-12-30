@@ -1,5 +1,5 @@
 // Pure view model for the webview: no vscode import, so node --test runs it directly.
-import { accountedSteps, ago, canResume, doneOf, endedRows, groupByRepo, hasWorkLeft, isFinished, isLink, isStale, norm, planOf, stepsOf, visibleRows, type Dismissed, type Row, type Step } from "./rows.ts";
+import { accountedSteps, ago, canResume, doneOf, endedRows, groupByRepo, hasWorkLeft, isFinished, isLink, isStale, norm, planOf, stepsOf, tagOfId, visibleRows, type Dismissed, type Row, type Step } from "./rows.ts";
 import { plansForRepo, planOnlyRepos, sliceLabel, type ParentPlan, type SliceState } from "./plans.ts";
 
 import type { LiveState } from "./live.ts";
@@ -7,6 +7,7 @@ import { byName } from "./worktrees/listing.ts";
 import { repoNameOf } from "./worktrees/names.ts";
 import type { ScanFile } from "./worktrees/scan.ts";
 import { sliceViews } from "./worktrees/slices.ts";
+import { windowOf, type WindowClaim } from "./windows.ts";
 import { worktreeBlocks, worktreeNote, type WorktreeBlock, type WorktreeRow } from "./worktrees/view.ts";
 import { monthOf, monthSummary, statsLines, type Ending, type StatEntry, type StatStep } from "../../mod/hooks/stats.ts";
 
@@ -38,6 +39,12 @@ export type Card = {
   canResume: boolean;
   /** Another session closed this card: who, and the evidence it gave. */
   closedBy?: { tag: string; plan: string; evidence: string };
+  /** The first 6 characters of the session's ID, which its tab title can carry too; none on a plan. */
+  tag?: string;
+  /** The number of the VS Code window its tab is open in; none when only one window is open, or its tab is gone. */
+  window?: number;
+  /** Started with no window: a background job, `claude -p` or the Agent SDK. Kept after it ends. */
+  headless?: true;
 };
 
 /** `ended`: tabs closed with steps left, drawn behind one collapsed line and left out of the summary. */
@@ -114,6 +121,8 @@ export type ModelInput = {
   folders?: readonly string[];
   /** From `claude agents --json`; undefined when it could not be read, and the file-based view stands alone. */
   live?: ReadonlyMap<string, LiveState>;
+  /** The open VS Code windows and their numbers (windows.ts). */
+  windows?: readonly WindowClaim[];
   /** This month's ledger lines (refresh.ts readLedger); none when there is no ledger yet. */
   ledger?: readonly StatEntry[];
   /** The worktree scan cache as last read; none means no worktree blocks and registry-only plan cards. */
@@ -126,7 +135,16 @@ export type ModelInput = {
   monthOn?: boolean;
 };
 
-const sessionCard = (r: Row, now: number, focusedId?: string, openTags: ReadonlySet<string> = new Set(), folders: readonly string[] = [], live?: ReadonlyMap<string, LiveState>): Card => {
+/** Where a session runs, for every surface that says it. With one window open its number tells nothing, so there is none. */
+export const placeOf = (r: Row, lv: LiveState | undefined, windows: readonly WindowClaim[]): { window?: number; headless?: true } => {
+  if (r.headless || lv?.background) return { headless: true };
+  // Started by a process that is no window's extension host, so by a session's shell and not as a tab
+  if (r.nested && lv?.host && windows.length > 0 && windowOf(lv, windows) === undefined) return { headless: true };
+  const window = windows.length > 1 ? windowOf(lv, windows) : undefined;
+  return window ? { window } : {};
+};
+
+const sessionCard = (r: Row, now: number, focusedId?: string, openTags: ReadonlySet<string> = new Set(), folders: readonly string[] = [], live?: ReadonlyMap<string, LiveState>, windows: readonly WindowClaim[] = []): Card => {
   const lv = live?.get(r.id);
   // The list was read and holds no process for this session: its window is closed, however recent its last update
   const gone = r.ended || (live !== undefined && !lv);
@@ -155,7 +173,9 @@ const sessionCard = (r: Row, now: number, focusedId?: string, openTags: Readonly
     steps: cardSteps,
     open: here && steps.length > 0,
     canResume: canResume(r, now, openTags, folders, gone),
-    ...(closed ? { closedBy: { tag: closed.by.replace(/-/g, "").slice(0, 6).toLowerCase(), plan: closed.byPlan, evidence: closed.evidence } } : {}),
+    ...(closed ? { closedBy: { tag: tagOfId(closed.by), plan: closed.byPlan, evidence: closed.evidence } } : {}),
+    tag: tagOfId(r.id),
+    ...placeOf(r, lv, windows),
   };
 };
 
@@ -225,13 +245,13 @@ export const monthPlanSteps = (rows: readonly Row[], ledger: readonly StatEntry[
   return (lines[0]?.steps ?? []).map(stepOf);
 };
 
-export const buildModel = ({ rows, plans, note, now, focusedId, dismissed, openTags, folders, live, ledger = [], scan, scanning, worktreesOn = true, monthOn = true }: ModelInput): ViewModel => {
+export const buildModel = ({ rows, plans, note, now, focusedId, dismissed, openTags, folders, live, windows, ledger = [], scan, scanning, worktreesOn = true, monthOn = true }: ModelInput): ViewModel => {
   const visible = visibleRows(rows, now, dismissed);
   const sessionGroups = groupByRepo(visible);
   const endedGroups = groupByRepo(endedRows(rows, now, dismissed));
   const named = [...sessionGroups.map((g) => g.repo), ...endedGroups.map((g) => g.repo).filter((r) => !sessionGroups.some((g) => g.repo === r))];
   const repos = [...named, ...planOnlyRepos(plans, named)];
-  const card = (r: Row) => sessionCard(r, now, focusedId, openTags, folders, live);
+  const card = (r: Row) => sessionCard(r, now, focusedId, openTags, folders, live, windows);
   const groups: GroupModel[] = repos.map((repo) => {
     const rs = sessionGroups.find((g) => g.repo === repo)?.rows ?? [];
     return {

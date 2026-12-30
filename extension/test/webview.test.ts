@@ -147,3 +147,18 @@ test("This month: a repo opens to its finished plans, a plan to its steps with n
   // The message comes from the page's own context, so it is compared as text
   assert.equal(JSON.stringify(posted.filter((p) => p.type === "openLink")), JSON.stringify([{ type: "openLink", url: "https://example.test/pr/7" }]));
 });
+
+test("the window number leads the card's title, headless takes its place, and the session ID copies the whole ID without opening the card", () => {
+  const id = "9d0182ef-186f-4137-b7ce-baa6e9209bcb";
+  const cards = [{ ...card(id), title: "Same title", tag: "9d0182", window: 3 }, { ...card("b"), title: "Same title", tag: "bbbbbb", headless: true }, { ...card("c"), title: "Alone", tag: "cccccc" }];
+  const posted: unknown[] = [];
+  const els = walk(render({ summary, groups: [{ repo: "shop", cards, ended: [] }], note: [] }, {}, [], posted));
+  const titles = els.filter((e) => e.className === "t").map((e) => e.textContent);
+  assert.deepEqual(titles, ["W3Same title", "headlessSame title", "Alone"]);
+  const tags = els.filter((e) => e.className === "chip tag");
+  assert.deepEqual(tags.map((e) => e.textContent), ["9d0182", "bbbbbb", "cccccc"]);
+  let stopped = false;
+  tags[0].listeners.click({ stopPropagation: () => { stopped = true; } });
+  assert.deepEqual(JSON.parse(JSON.stringify(posted.at(-1))), { type: "copyId", id });
+  assert.equal(stopped, true);
+});

@@ -2,11 +2,20 @@
 
 All notable changes to the Questlog mod and VS Code extension (called Session Compass before 1.0.0). Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The mod and the extension are versioned separately until 1.0.0.
 
-## Unreleased
+## 1.4.0 - 2026-12-30
+
+### Added
+- With two or more VS Code windows open, each card shows the number of the window its session is in, such as W2, before the plan name. The window's own number is in its status bar, and it keeps the number after a reload.
+- Each card shows the session's six character ID. Click it to copy the full ID.
+- A session with no window of its own, such as a background job or a one-off `claude -p` run, is marked "headless".
 
 ### Changed
 - Worktrees have their own section below the sessions, closed until you click it, with one line per repo. They used to sit open under every repo.
 - A Settings section at the bottom of the panel, closed until you click it, holds two checkboxes: Worktrees and This month. Each shows or hides its section in every window. Worktrees off also stops the scanning.
+
+### Fixed
+- `questlog_close` no longer lists or closes a card that `/clear` already carried on in a new session.
+- A headless session with a similar title is no longer marked "this tab".
 
 ## 1.3.0 - 2026-12-28
 

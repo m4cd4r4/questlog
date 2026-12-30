@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { basename, dirname } from "node:path";
-import { decodeCache, encodeCache, parseAgents } from "../src/live.ts";
+import { decodeCache, encodeCache, parseAgents, sameLive, type LiveState } from "../src/live.ts";
 import { LIVE_CACHE_FILE } from "../src/refresh.ts";
 import { CLAIM_FILE, claimPathFor } from "../src/worktrees/due.ts";
 import { defaultScanPath, SCAN_CACHE_FILE } from "../src/worktrees/scan.ts";
@@ -11,12 +11,33 @@ test("parseAgents maps live sessions by id and keeps why one is waiting", () => 
     { pid: 1, cwd: "c", kind: "interactive", sessionId: "a", name: "A", status: "busy" },
     { pid: 2, cwd: "c", kind: "interactive", sessionId: "b", status: "waiting", waitingFor: "input needed" },
   ]));
-  assert.deepEqual([...live!], [["a", { status: "busy", waitingFor: undefined }], ["b", { status: "waiting", waitingFor: "input needed" }]]);
+  assert.deepEqual([...live!], [["a", { status: "busy", waitingFor: undefined, pid: 1 }], ["b", { status: "waiting", waitingFor: "input needed", pid: 2 }]]);
 });
 
 test("parseAgents skips a finished background job, which has a state but no status", () => {
   const live = parseAgents(JSON.stringify([{ kind: "background", id: "x", sessionId: "a", state: "done" }]));
   assert.equal(live!.size, 0);
+});
+
+test("a running background job is marked, and the mark, process and window process survive the shared cache", () => {
+  const live = parseAgents(JSON.stringify([{ pid: 7, kind: "background", sessionId: "j", status: "busy" }, { pid: 8, kind: "interactive", sessionId: "t", status: "idle" }]))!;
+  assert.equal(live.get("j")!.background, true);
+  assert.equal("background" in live.get("t")!, false);
+  live.get("t")!.host = 80;
+  const back = decodeCache(encodeCache(1000, live), 1001, 10_000)!.live!;
+  assert.deepEqual([back.get("j")!.background, back.get("t")!.pid, back.get("t")!.host], [true, 8, 80]);
+});
+
+test("a cache with a bad process number keeps the session without it", () => {
+  const live = decodeCache(JSON.stringify({ at: 1000, live: [["a", { status: "busy", pid: "8; x", host: -1 }]] }), 1001, 10_000)!.live!;
+  assert.deepEqual(live.get("a"), { status: "busy", waitingFor: undefined });
+});
+
+test("a session that is placed in a window draws anew; a changed process alone does not", () => {
+  const a: LiveState = { status: "busy", pid: 1 };
+  assert.equal(sameLive(a, { ...a, pid: 2 }), true);
+  assert.equal(sameLive(a, { ...a, host: 11 }), false);
+  assert.equal(sameLive(a, { ...a, background: true }), false);
 });
 
 test("parseAgents returns undefined for anything that is not a list, so the file view stands alone", () => {

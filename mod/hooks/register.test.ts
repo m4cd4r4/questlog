@@ -13,10 +13,12 @@ type World = {
   node?: { exitCode: number, stdout: string },
   /** Every `node` run the mod made, as argv. */
   nodeRuns?: string[][],
+  /** Environment beyond the config folder. */
+  env?: Record<string, string>,
 }
 
 function world(on: On, w: World) {
-  mock.env(on, { CLAUDE_CONFIG_DIR: 'C:/cfg' })
+  mock.env(on, { CLAUDE_CONFIG_DIR: 'C:/cfg', ...w.env })
   const shown = new Set<string>()
   on('session.id', async () => ({ value: 'sess-1' }))
   on('session.root', async () => ({ value: 'C:/work/repo' }))
@@ -604,4 +606,31 @@ test('/clear with worktree_line off: the carry is told and no node run is made',
   expect(told.length).toBe(1)
   expect(told[0]).toContain('"Checkout flow"')
   expect(w.nodeRuns).toEqual([])
+})
+
+// ---------- how the session was started ----------
+
+test('a headless session reopened in a tab drops the mark from its row', async ($, on) => {
+  const row = 'C:/cfg/questlog/sess-1.json'
+  const saved = JSON.stringify({ id: 'sess-1', repo: 'repo', where: '', plan: 'P', done: 0, total: 1, now: '', updatedAt: 7, steps: [{ text: 'a', status: 'todo' }], headless: true })
+  const w: World = { ...fresh(), files: { [row]: saved }, env: { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode' } }
+  const clock = mock.clock(on)
+  world(on, w)
+  await $.session.start({ ...start, surface: null, isInteractive: false } as never)
+  await clock.settle()
+  await $.session.end({ reason: 'other', sessionId: 'sess-1' } as never)
+  const now = JSON.parse(w.files![row])
+  expect(now.plan).toBe('P')
+  expect('headless' in now).toBe(false)
+})
+
+test('a run with the sdk-cli entrypoint is headless from its first row', async ($, on) => {
+  const w: World = { ...fresh(), files: {}, env: { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' } }
+  const clock = mock.clock(on)
+  world(on, w)
+  await $.session.start({ ...start, surface: null, isInteractive: false } as never)
+  await clock.settle()
+  const rows = w.writes.filter(x => x.path === 'C:/cfg/questlog/sess-1.json').map(x => JSON.parse(x.text))
+  expect(rows.length > 0).toBe(true)
+  expect(rows.every(r => r.headless === true)).toBe(true)
 })

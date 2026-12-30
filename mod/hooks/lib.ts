@@ -244,6 +244,26 @@ export type Row = {
   continuedIn?: string
   // The session this one took over from at /clear, so a tab still tagged with that session finds this row
   continuedFrom?: string
+  // How the session was started (originOf); a tab and a terminal have neither
+  headless?: boolean
+  nested?: boolean
+}
+
+/** `headless`: no window or terminal of its own. `nested`: it may be one, and only its parent process can say. */
+export type Origin = { headless?: true, nested?: true }
+
+/**
+ * How a session was started, from what its process was given. Measured on Claude Code 2.1.354: a background job says
+ * it is interactive, with kind bg. A VS Code tab and `claude -p` both say they are not; -p sets the entrypoint to
+ * sdk-cli, unless it was started from inside a tab, whose claude-vscode it keeps. That one carries the child marker,
+ * and so does a tab in a window that a Claude session opened, so those two are left to the panel, which knows each
+ * session's parent process.
+ */
+export const originOf = ({ isInteractive, entrypoint = '', kind = '', child = '' }: { isInteractive?: boolean, entrypoint?: string, kind?: string, child?: string }): Origin => {
+  if (kind === 'bg' && entrypoint === 'cli') return { headless: true }
+  if (isInteractive !== false) return {}
+  if (entrypoint.startsWith('sdk-')) return { headless: true }
+  return entrypoint === 'claude-vscode' && child ? { nested: true } : {}
 }
 
 export const STALE_MS = 6 * 60 * 60 * 1000
@@ -279,8 +299,9 @@ export const accountSteps = (row: Row, input: unknown): { steps: CloseStep[] } |
 
 const flatId = (id: string) => id.replace(/-/g, '').toLowerCase()
 
+// A session that /clear carried on is not a card of its own: the panel shows the one that took its steps over
 const openCards = (rows: readonly Row[], selfId: string, repo: string) =>
-  rows.filter(r => r.id && r.id !== selfId && r.repo === repo && r.total > 0 && r.done < r.total)
+  rows.filter(r => r.id && r.id !== selfId && r.repo === repo && r.total > 0 && r.done < r.total && !(r.ended && r.continuedIn))
     .sort((a, b) => b.updatedAt - a.updatedAt)
 
 // Only by session ID or its 6 character tag, never by plan name: two sessions can share a plan, and a guess closes the wrong card.
@@ -366,12 +387,18 @@ export const carryContext = (old: Row) => {
 }
 
 // The row to put on disk: an empty questlog must not replace a row that holds a plan, nor one that never saved
-// (updatedAt 0) a row that has a date
-export const rowToWrite = (existing: Row | undefined, id: string, c: Questlog, ended: boolean, cwd: string): Row => {
+// (updatedAt 0) a row that has a date. `origin` is how this process was started, so a headless session reopened in a
+// tab drops the old answer; left out (the mod was loaded after the start), the row keeps what it says
+export const rowToWrite = (existing: Row | undefined, id: string, c: Questlog, ended: boolean, cwd: string, origin?: Origin): Row => {
   const wipes = isEmpty(c) && existing && (existing.plan || (existing.steps?.length ?? 0) > 0 || !c.updatedAt)
   // A restart empties the questlog, and the session this one continues is only on the row by then: it never changes
   const continuedFrom = c.continuedFrom ?? existing?.continuedFrom
-  const row = { ...(wipes ? { ...existing, ended } : rowOf(id, c, ended, cwd)), ...(continuedFrom ? { continuedFrom } : {}) }
+  const { headless: _h, nested: _n, ...body } = wipes ? { ...existing, ended } : rowOf(id, c, ended, cwd)
+  const from = origin ?? existing
+  const row: Row = {
+    ...body, ...(continuedFrom ? { continuedFrom } : {}),
+    ...(from?.headless ? { headless: true } : {}), ...(from?.nested ? { nested: true } : {}),
+  }
   // The first write stamps it; a row from before startedAt existed keeps saying nothing rather than a wrong date
   const startedAt = existing ? existing.startedAt : c.updatedAt || undefined
   return startedAt === undefined ? row : { ...row, startedAt }

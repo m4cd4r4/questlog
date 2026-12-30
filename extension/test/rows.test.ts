@@ -279,6 +279,18 @@ test("handCloseBlocked: a report or another close made while the prompts were up
   assert.equal(handCloseBlocked(r, r, { ...close, rowReportedAt: 4 }), undefined);
 });
 
+test("a headless session is never taken for this tab or this window, unless the tab's tag names it", () => {
+  const tab = row({ id: "aaaaaa11", title: "Call the tool once with plan A", cwd: "C:/work/myapp", updatedAt: NOW - 1000 });
+  const run = row({ id: "bbbbbb22", title: "Call the tool once with plan B", cwd: "C:/work/myapp", headless: true });
+  assert.equal(rowForTab([run, tab], "Call the tool once with…", NOW)?.id, tab.id);
+  assert.equal(rowForTab([run], "Call the tool once with…", NOW), undefined);
+  assert.equal(rowForTab([run, tab], "[bbbbbb] Call the tool…", NOW)?.id, run.id);
+  assert.equal(rowForWorkspace([run, tab], ["C:/work/myapp"], NOW)?.id, tab.id);
+  // One only its parent process gives away: the caller says which
+  const nested = { ...run, headless: undefined, nested: true } as Row;
+  assert.equal(rowForTab([nested, tab], "Call the tool once with…", NOW, (r) => r.id === nested.id)?.id, tab.id);
+});
+
 test("rowForTab: a tag on the label names the session, whatever title the tab was left with", () => {
   const rows = [
     row({ id: "1389fe64-e3f6-40ae-b58c-5d6e7f8a9b0c", title: "5/5 Questlog sidebar visual check", updatedAt: NOW - 1000 }),
@@ -303,4 +315,12 @@ test("rowForTab: a tab still tagged with the session a /clear replaced lands on 
     ...rows,
   ];
   assert.equal(rowForTab(chain, "[a3fea4] Old", NOW)?.id, rows[0].id);
+});
+
+test("visibleRows hides a closed card that /clear carried on, and shows it again if that session is reopened", () => {
+  const closed = { by: "you", byPlan: "", evidence: "done", at: NOW, rowReportedAt: NOW };
+  const old = row({ id: "old", total: 3, done: 1, ended: true, closed });
+  assert.equal(visibleRows([old], NOW).length, 1);
+  assert.equal(visibleRows([{ ...old, continuedIn: "new" }], NOW).length, 0);
+  assert.equal(visibleRows([{ ...old, continuedIn: "new", ended: false }], NOW).length, 1);
 });
